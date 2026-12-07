@@ -426,6 +426,7 @@ export function createPlanView(svg, hooks = {}) {
     el('title', {}, g).textContent = fixtureLabel(fx);
     el('polyline', { points: pts, fill: 'none', stroke: 'transparent', 'stroke-width': 300, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);   // the part to click
     fixEls[fx.id] = el('polyline', { points: pts, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }, g);
+    g.addEventListener('click', ev => hooks.onFixtureClick?.(fx, ev));   // a tap toggles the strip, as a lamp's does
     if (fx.radius) {
       const group = el('g', clean && roomClips.has(fixRoom.get(fx.id)) ? { 'clip-path': roomClips.get(fixRoom.get(fx.id)) } : {}, gLight), stops = [];
       stripSamples(line).forEach((c, i) => {
@@ -443,7 +444,7 @@ export function createPlanView(svg, hooks = {}) {
     if (!sh) return;
     const col = `rgb(${a.rgb.join(',')})`;
     if (sh.tagName === 'polyline') {                                  // an LED strip: a line
-      sh.setAttribute('stroke', !a.available ? palette.fixtureUnavailable : a.on ? col : palette.fixtureOff);
+      sh.setAttribute('stroke', !a.available ? palette.fixtureUnavailable : a.on ? col : palette.fixtureOff === 'none' ? palette.fixtureOffStroke : palette.fixtureOff);   // the clean plan's off is a hollow mark: a strip keeps a dim line
       sh.setAttribute('stroke-width', 60);
       sh.setAttribute('stroke-dasharray', a.available ? '' : '120 90');
     } else {

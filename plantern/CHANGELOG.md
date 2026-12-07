@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.57
+
+- A tap on an LED strip in the 2D plan switches it on or off (it did nothing before).
+
 ## 0.8.56
 
 - First look at the clean 2D plan for a wall display: add ?look=clean to the viewer's address (lit rooms washed in their light, dim furniture outlines, grey walls).
