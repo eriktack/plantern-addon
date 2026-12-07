@@ -30,7 +30,7 @@
   <svg id="plan"></svg>
   <div id="view3d" hidden></div>
   <div id="viewbar" role="tablist">
-    <button data-view="2d" class="on">2D</button><button data-view="3d">3D</button><button type="button" id="dayBtn" hidden aria-pressed="false" title="Daylight in 3D on or off (the Light choice in the 3D panel)">☀ Daylight</button>
+    <button data-view="2d" class="on">2D</button><button data-view="3d">3D</button><button data-view="birdseye" title="Bird's-eye: one floor from above at a tilt, with its light and colours; north up. Drag pans, the wheel zooms">Bird's-eye</button><button type="button" id="dayBtn" hidden aria-pressed="false" title="Daylight in 3D on or off (the Light choice in the 3D panel)">☀ Daylight</button>
   </div>
   <div id="status"></div>
   <div id="compass"></div>
@@ -46,11 +46,20 @@
   <h2>Home Assistant</h2>
   <div id="haStatus" class="help"></div>
   <div id="ents"></div>
+  <section id="panelClean">
+    <div class="slrow" title="The clean look, for a wall display (the 2D plan and the bird's-eye view): dark, walls in one grey, furniture as dim outlines, each lit room filled with its light. A tap in a room with one lamp switches it; with more, a card lists them. Remembered in this browser (?look=clean or ?look=normal in the address wins).">
+      <div class="slhead"><label class="inl"><input type="checkbox" id="cleanOn"> Clean (for a wall display)</label></div>
+    </div>
+  </section>
   <section id="panel3d" hidden>
     <h2>3D view</h2>
     <div class="row btns">
       <button id="proj" title="Orthographic / perspective">Perspective</button>
       <button id="resetView">Reset view</button>
+    </div>
+    <div id="birdRow" class="slrow" hidden title="How far the bird's-eye view leans: 0° is straight down, like the plan; 60° shows the walls. Remembered in this browser.">
+      <div class="slhead"><label for="birdAngle">Tilt</label><span id="birdTxt" class="slval"></span></div>
+      <div class="slbody"><input type="range" id="birdAngle" min="0" max="60" step="5" aria-label="Tilt of the bird's-eye view"></div>
     </div>
     <div id="stackRow" hidden>
       <label>Levels <select id="stackMode"><option value="this" data-icon="stackOne">this level</option><option value="below" data-icon="stackBelow">this and below</option><option value="all" data-icon="stackAll">all levels</option></select></label>
@@ -69,9 +78,6 @@
     <p class="help">Drag: orbit · right-drag: pan · wheel: zoom · click lamp/switch: toggle</p>
   </section>
   <section id="panel2d">
-    <div class="slrow" title="The clean plan, for a wall display: dark, walls in one grey, furniture as dim outlines, each lit room filled with its light. A tap in a room with one lamp switches it; with more, a card lists them. Remembered in this browser (?look=clean or ?look=normal in the address wins).">
-      <div class="slhead"><label class="inl"><input type="checkbox" id="cleanOn"> Clean (for a wall display)</label></div>
-    </div>
     <div id="underlayRow" class="slrow" hidden title="A photo or drawing under the plan of this floor (the house's underlays). On or off and how strongly it shows are remembered in this browser; Revert goes back to the house's own setting.">
       <div class="slhead"><label class="inl"><input type="checkbox" id="underlayOn"> Photo under the plan</label><span id="underlayTxt" class="slval"></span></div>
       <div class="slbody"><input type="range" id="underlayOpacity" min="0.1" max="1" step="0.05" aria-label="How strongly the photo shows"><button type="button" id="underlayReset" title="Forget this browser's choice: the house's setting applies again">Revert</button></div>

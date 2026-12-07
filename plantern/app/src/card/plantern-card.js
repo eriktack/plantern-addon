@@ -6,7 +6,8 @@
 //   level: <level id>   (optional, the floor it opens on)   title: <text>   (optional)
 //   levels: [<level id>, …]   (optional: only these floors. One: that floor, no picker. Several: shown together, no picker)
 //   cycle: <seconds>          (optional: with several floors, show them one at a time, a slideshow; no levels = all of them)
-//   view: 2d | 3d             (optional, what it opens on; the header has a switch)
+//   view: 2d | 3d | birdseye  (optional, what it opens on; the header has a switch. birdseye: one floor from above at a tilt, north up)
+//   angle: 0-60               (optional: the bird's-eye tilt in degrees, 0 straight down; empty = 30)
 //   style: normal | clean     (optional: clean is the calm plan for a wall display: lit rooms filled with their light, a tap in a room switches its lamp or lists its lamps)
 //   background: dark | card | transparent   (optional: the plan's dark, the theme's card colour, or the dashboard behind; on a light theme the plan goes light)
 //   shadows: none | few | average | lots | all   (optional: how many lamps cast shadows in 3D; empty = the house's setting for this kind of device)
@@ -19,6 +20,7 @@
 import { cardConfig, houseUrls, housesFromIndex, chooseCardLevel, cardPool, entryLevel, YARD_ENTRY, nextLevel, stepLevel, cardStack, STACK_CHOICES, DEFAULT_INDEX } from './card-core.js';
 import { paletteFor, backgroundColour, CLEAN_PALETTE } from '../render2d/palette.js';
 import { roomTap } from '../ha/room-light.js';
+import { BIRD_ANGLE } from '../render3d/birdseye.js';
 import { createRoomCard } from '../room-card.js';
 import { readPrefs, writePrefs } from '../model/prefs.js';
 import { shadowLevel, SHADOW_COUNT, SHADOW_LEVELS, SHADOW_LABEL } from '../model/shadows.js';
@@ -122,7 +124,7 @@ class PlanternCard extends HTMLElement {
 
   connectedCallback() {
     this._startWatch?.();
-    this._ro ??= new ResizeObserver(() => { if (this._mode !== '3d') this._plans.forEach(p => p.view.fit()); });
+    this._ro ??= new ResizeObserver(() => { if (this._mode === '2d') this._plans.forEach(p => p.view.fit()); });
     this._plans.forEach(p => this._ro.observe(p.svg));
     this._startCycle?.();
     this._startLight?.();
@@ -218,7 +220,7 @@ class PlanternCard extends HTMLElement {
     const levelName = l => l.name || l.id;
 
     const hd = root.querySelector('.hd'), lv = root.querySelector('.lv'), plansEl = root.querySelector('.plans');
-    hd.innerHTML = `<div class="t">${esc(cfg.title ?? loc.name ?? '')}</div><span class="seg view"><button data-v="2d" class="on">2D</button><button data-v="3d">3D</button></span><select class="stack" hidden aria-label="Floors in the 3D view"><option value="this">This floor</option><option value="below">This and below</option><option value="all">All floors</option></select>`;
+    hd.innerHTML = `<div class="t">${esc(cfg.title ?? loc.name ?? '')}</div><span class="seg view"><button data-v="2d" class="on">2D</button><button data-v="3d">3D</button><button data-v="birdseye" title="One floor from above at a tilt">Bird's-eye</button></span><select class="stack" hidden aria-label="Floors in the 3D view"><option value="this">This floor</option><option value="below">This and below</option><option value="all">All floors</option></select>`;
     if (cfg.height) this.shadowRoot.host.style.setProperty('--plantern-height', `${cfg.height}px`);
 
     const fixtureLabel = fx => fx.name || fx.id;
@@ -268,10 +270,13 @@ class PlanternCard extends HTMLElement {
     const build3d = () => {
       const list = shown(), yardView = !!list[0]?.yard, first = entryLevel(list[0]);
       // several floors at once are pulled apart, so the lower ones are not hidden under the upper ones; the header's stack switch (CD4) chooses otherwise
-      const levels = cardStack(model, list, stackChoice(), pool.filter(e => !e.yard));
+      const bird = this._mode === 'birdseye' || this._wantMode === 'birdseye';
+      // the ground floor's own bird's-eye view shows the house only, as its plan does (decision 314); the Yard view keeps the yard
+      const birdLevel = l => (!yardView && model.yard?.boundary && l.id === yardLevelId(model) ? houseOnly(l, geos.get(l.id)) : l);
+      const levels = bird ? (first ? [(hv => ({ level: hv, geo: hv === first ? geos.get(first.id) : buildLevelGeometry(hv), lift: 0 }))(birdLevel(first))] : []) : cardStack(model, list, stackChoice(), pool.filter(e => !e.yard));   // the bird's-eye view: one floor (decision 323)
       // the Yard view sees the house from outside on its yard: closed, the roof on (decision 318); a floor's own view has no roofs
-      view3d.build({ level: first, geo: first && geos.get(first.id), levels: levels.map(st => ({ ...st, geo: geos.get(st.level.id) })), settings: resolveSettings(loc, first), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState),
-        roofs: yardView, ceilings: yardView, yard: yardView ? { ...model.yard, site: model.site, levelId: first.id } : null,
+      view3d.build({ level: first, geo: first && geos.get(first.id), levels: levels.map(st => ({ ...st, geo: st.geo ?? geos.get(st.level.id) })), settings: resolveSettings(loc, first), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState),
+        roofs: yardView && !bird, ceilings: yardView && !bird, clean: bird && cfg.style === 'clean', yard: yardView ? { ...model.yard, site: model.site, levelId: first.id } : null,
         shadows: SHADOW_COUNT[shadowLevel(resolveSettings(loc, first).render3d, deviceKind(), cfg.shadows)] });   // with the build: the number of shadows is part of every shader
     };
 
@@ -318,7 +323,7 @@ class PlanternCard extends HTMLElement {
       if (view3d && with3d) build3d();
       refresh();
       drawnDoors = doorKey();
-      if (this._mode !== '3d') requestAnimationFrame(() => this._plans.forEach(p => p.view.fit()));
+      if (this._mode === '2d') requestAnimationFrame(() => this._plans.forEach(p => p.view.fit()));
     };
 
     // ---- the floor picker: on the plan, buttons or a dropdown (floor-switch.js) while one floor is on show; the pills above the plan
@@ -385,11 +390,12 @@ class PlanternCard extends HTMLElement {
       let busyTimer = 0, busySaid = false;
       const onBusy = on => {
         clearTimeout(busyTimer);
-        if (on) busyTimer = setTimeout(() => { if (this._mode === '3d') { busySaid = true; this._say('Building the 3D view…', false, true); } }, 250);
+        if (on) busyTimer = setTimeout(() => { if (this._mode !== '2d') { busySaid = true; this._say('Building the 3D view…', false, true); } }, 250);
         else if (busySaid) { busySaid = false; this._say(''); }
       };
       view3d = this._view3d = m.createView3d(this._v3dEl, { ...hooks, onBusy });
       view3d.setProjection('persp');                                // the card opens in perspective (issue #3)
+      view3d.setBirdseye(this._wantMode === 'birdseye' ? cfg.angle ?? BIRD_ANGLE : null);
       view3d.setBackground(cfg.background && cfg.background !== 'dark' ? 'transparent' : 'dark');
       build3d(); refresh();
       applyLight(); this._startLight?.();
@@ -401,17 +407,28 @@ class PlanternCard extends HTMLElement {
     const markStack = () => { stackEl.value = stackChoice() ?? (shown().length > 1 ? 'all' : 'this'); };
     stackEl.onchange = () => { writePrefs({ stack: stackEl.value }); markStack(); drawPicker(); if (view3d) { build3d(); view3d.render(); } };
     const setMode = async mode => {
-      if (mode === '3d') {
-        try { await ensure3d(); this._say(''); } catch (e) { this._say(`Plantern: the 3D view could not load (${e.message})`, true); mode = '2d'; }
+      if (mode !== '2d') {
+        this._wantMode = mode;
+        try {
+          const fresh = !view3d;
+          await ensure3d(); this._say('');
+          const bird = mode === 'birdseye';
+          if (!fresh && view3d.isBirdseye() !== bird) {               // between 3D and bird's-eye: another stack and look, built again
+            view3d.setBirdseye(bird ? cfg.angle ?? BIRD_ANGLE : null);
+            this._mode = mode;
+            if (!bird) view3d.setProjection('persp');
+            build3d(); refresh();
+          }
+        } catch (e) { this._say(`Plantern: the 3D view could not load (${e.message})`, true); mode = '2d'; }
       }
       this._mode = mode; mark(mode);
-      plansEl.hidden = mode === '3d'; this._v3dEl.hidden = mode !== '3d';
+      plansEl.hidden = mode !== '2d'; this._v3dEl.hidden = mode === '2d';
       stackEl.hidden = mode !== '3d' || levelMode === 'together' || levelMode === 'single' || !!current?.yard; markStack();   // one or several floors ticked: no choice of floors to stack
       drawPicker();
-      if (mode === '3d') view3d.render(); else requestAnimationFrame(() => this._plans.forEach(p => p.view.fit()));
+      if (mode !== '2d') view3d.render(); else requestAnimationFrame(() => this._plans.forEach(p => p.view.fit()));
     };
     for (const b of hd.querySelectorAll('.view button')) b.onclick = () => setMode(b.dataset.v);
-    if ((keep?.mode ?? cfg.view) === '3d') setMode('3d');
+    { const m = keep?.mode ?? cfg.view; if (m === '3d' || m === 'birdseye') setMode(m); }
     this._state = () => ({ level: current?.id, mode: this._mode });
 
     // a door sensor changed (or its state arrived after the first drawing): the plans and the 3D view are drawn again with the leaf and the light
@@ -467,7 +484,8 @@ class PlanternCardEditor extends HTMLElement {
           ${levels.map(l => `<label style="display:block"><input type="checkbox" data-l="${esc(l.id)}"${picked.has(l.id) ? ' checked' : ''}> ${esc(l.name)}</label>`).join('')}
           <div style="opacity:.7;font-size:.9em;margin-top:4px">None ticked: all floors, with a floor picker. One: only that floor. Several: shown together (or one at a time with a slideshow), no picker.</div></fieldset>
         <label>Slideshow: seconds per floor (empty = off)<br><input id="cycle" type="number" min="2" max="3600" value="${esc(c.cycle ?? '')}"></label>` : ''}
-        <label>Opens in<br><select id="view"><option value="2d"${c.view === '3d' ? '' : ' selected'}>2D plan</option><option value="3d"${c.view === '3d' ? ' selected' : ''}>3D view</option></select></label>
+        <label>Opens in<br><select id="view">${[['2d', '2D plan'], ['3d', '3D view'], ['birdseye', "Bird's-eye (one floor from above)"]].map(([v, n]) => `<option value="${v}"${(c.view || '2d') === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label>Bird's-eye tilt in degrees, 0 = straight down (empty: 30)<br><input id="angle" type="number" min="0" max="60" step="5" value="${esc(c.angle ?? '')}"></label>
         <label>Style of the plan<br><select id="style"><option value="normal"${c.style === 'clean' ? '' : ' selected'}>Normal</option><option value="clean"${c.style === 'clean' ? ' selected' : ''}>Clean (for a wall display: lit rooms filled with their light, a tap in a room switches its lamps)</option></select></label>
         <label>Background<br><select id="background">${[['dark', "Dark (the plan's own)"], ['card', 'Card colour (follows the theme)'], ['transparent', 'Transparent (the dashboard shows through)']].map(([v, n]) => `<option value="${v}"${(c.background || 'dark') === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
         <label>Shadows in 3D (empty: the house's setting for this kind of device)<br><select id="shadows">${['', ...SHADOW_LEVELS].map(v => `<option value="${v}"${(c.shadows || '') === v ? ' selected' : ''}>${v ? esc(SHADOW_LABEL[v]) : 'House setting'}</option>`).join('')}</select></label>
@@ -486,7 +504,7 @@ class PlanternCardEditor extends HTMLElement {
     const changed = ev => {
       const next = { ...this._config, location: (this.querySelector('#house') || this.querySelector('#loc'))?.value || '' };
       if (ev?.target?.id === 'house') { delete next.levels; delete next.level; delete next.cycle; }   // another house has other floors
-      for (const [k, id] of [['title', '#title'], ['height', '#height'], ['cycle', '#cycle']]) {
+      for (const [k, id] of [['title', '#title'], ['height', '#height'], ['cycle', '#cycle'], ['angle', '#angle']]) {
         const v = this.querySelector(id)?.value.trim();
         if (v) next[k] = k === 'title' ? v : Number(v); else delete next[k];
       }

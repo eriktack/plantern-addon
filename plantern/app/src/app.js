@@ -43,6 +43,7 @@ import { placedUnderlays } from './model/underlays.js';
 import { normalizeLayers, setLayerStep, layersInModel } from './model/device-layers.js';
 import { DARK_PALETTE, CLEAN_PALETTE } from './render2d/palette.js';
 import { roomTap } from './ha/room-light.js';
+import { BIRD_ANGLE, clampAngle } from './render3d/birdseye.js';
 import { fallbackName } from './model/names.js';
 import { createRoomCard } from './room-card.js';
 import { wifiInputs } from './model/wifi.js';
@@ -196,7 +197,10 @@ async function main() {
   // the 3D view can show several levels: their lamps and switches are all live
   let stackMode = STACK_MODES.includes(readPrefs().stack) ? readPrefs().stack : 'this', exploded = !!readPrefs().exploded, ceilings = !!readPrefs().ceilings;
   // the Yard view: the whole house from outside (every floor, the roof) on the yard
-  const shownLevels = () => levelStack(model, level, yardView ? 'all' : stackMode, yardView ? false : exploded).map(s => ({ ...s, ...viewOf(s.level) }));
+  // the bird's-eye view shows one floor (Erik, 2026-12-07), the Yard view all of them
+  const bird = () => viewMode === 'birdseye';
+  const birdAngle = () => clampAngle(readPrefs().birdAngle ?? BIRD_ANGLE);
+  const shownLevels = () => levelStack(model, level, bird() ? 'this' : yardView ? 'all' : stackMode, bird() || yardView ? false : exploded).map(s => ({ ...s, ...viewOf(s.level) }));
   // the roofs of the floors above, drawn over the plan in the Yard view (the house seen from above)
   const roofsAbove = () => roofsAboveOf(model, level);
   const refreshFixtures = () => shownLevels().forEach(s => s.level.fixtures?.forEach(applyFixture));
@@ -204,7 +208,7 @@ async function main() {
   const yard3d = () => (yardView && model.yard?.boundary?.length >= 3 ? { ...model.yard, site: model.site, levelId: yardLevelId(model) } : null);
   // how many lamps cast shadows goes in with the build: it is part of every shader, so it is not changed after the first frame
   const shadowCount = () => { const dev = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'mobile' : 'desktop'; return SHADOW_COUNT[shadowLevel(state().settings?.render3d, dev, readPrefs().shadows?.[dev])]; };
-  const build3d = (cause = 'view') => view3d.build({ cause, shadows: shadowCount(), level: shownLevel(), geo: state().geo, levels: shownLevels(), settings: state().settings, fixtureLabel, ceilings: ceilings || yardView, ...looks, doorStates: doors(), yard: yard3d(), roofs: yardView });   // the Yard view sees the house from outside: closed, its roof solid; a floor's own view has no roofs (decision 318)
+  const build3d = (cause = 'view') => view3d.build({ cause, shadows: shadowCount(), level: shownLevel(), geo: state().geo, levels: shownLevels(), settings: state().settings, fixtureLabel, ceilings: !bird() && (ceilings || yardView), ...looks, doorStates: doors(), yard: yard3d(), roofs: yardView && !bird(), clean: bird() && cleanLook() });   // the Yard view sees the house from outside: closed, its roof solid; a floor's own view has no roofs (decision 318)
 
   async function toggleFixture(fx) {
     const why = canPreview(bindings, id => ha.getState(id), fx);
@@ -250,6 +254,7 @@ async function main() {
     roomCard.close();
     view.setPalette(e.target.checked ? CLEAN_PALETTE : DARK_PALETTE);
     drawPlan();
+    if (view3d && bird()) { build3d('look'); refreshFixtures(); }
   });
   measure = createMeasureTool({
     view, model, getState: state,
@@ -410,6 +415,7 @@ async function main() {
       $('view3d').replaceChildren(busy);
       view3d = m.createView3d($('view3d'), { onFixtureClick: toggleFixture, onView: keepCamera, perf: perf3d, onBusy });
       if (perf3d) perf3d.view = view3d;                             // ?perf=1: the view can be looked at from the console
+      view3d.setBirdseye(bird() ? birdAngle() : null);
       build3d('open');
       // the 3D choices last made in this browser: daylight, projection, and the camera for this house and level
       const p = readPrefs();
@@ -428,7 +434,7 @@ async function main() {
     return loading3d;
   }
   function setView(v) {
-    const is3d = v === '3d';
+    const is3d = v === '3d' || v === 'birdseye', was = viewMode;
     viewMode = v;
     updateFloorSwitch();
     $('plan').toggleAttribute('hidden', is3d);        // SVG elements have no .hidden property
@@ -436,25 +442,38 @@ async function main() {
     $('dayBtn').hidden = !is3d;
     $('panel3d').hidden = !is3d;
     $('panel2d').hidden = is3d;
+    $('panelClean').hidden = v === '3d';
+    $('birdRow').hidden = v !== 'birdseye';
+    $('stackRow').hidden = v === 'birdseye' || model.levels.length < 2;
+    $('proj').hidden = v === 'birdseye';
+    updateBirdTxt();
     $('compass').hidden = is3d;
     if (!is3d) view.fit();
     document.querySelectorAll('#viewbar button[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
     params.set('view', v);
     history.replaceState(null, '', '?' + params);
     writePrefs({ view: v });
-    if (is3d) ensure3d().catch(() => {});
+    if (is3d) ensure3d().then(() => {
+      if (was === v) return;
+      view3d.setBirdseye(bird() ? birdAngle() : null);
+      build3d('view');                                             // another floor stack and look: built again
+      if (!bird()) restoreCamera();
+      refreshFixtures();
+    }).catch(() => {});
   }
+  function updateBirdTxt() { $('birdAngle').value = birdAngle(); $('birdTxt').textContent = `${birdAngle()}°`; }
+  $('birdAngle').addEventListener('input', e => { writePrefs({ birdAngle: clampAngle(e.target.value) }); updateBirdTxt(); if (view3d && bird()) view3d.setBirdseye(birdAngle()); });
   /** Perspective, unless orthographic was picked with the button in this browser (`proj`; the older `projection` was kept with every orbit, so it is not read). */
   const projection = () => (readPrefs().proj === 'ortho' ? 'ortho' : 'persp');
   /** The camera for this house and level, as last left (else the framed default), in the chosen projection. */
   function restoreCamera() {
-    if (!view3d || !level) return;
+    if (!view3d || !level || bird()) return;                      // the bird's-eye view frames the floor itself
     const cam = readPrefs().cameras?.[cameraKey(locId, level.id)];
     // a camera kept in the other projection (before perspective became the default) gives way to the framed default in this one
     if (cam?.projection === projection()) view3d.setCamera(cam);
     else view3d.setProjection(projection());
   }
-  const keepCamera = cam => { if (level) writePrefs({ cameras: { [cameraKey(locId, level.id)]: cam } }); };
+  const keepCamera = cam => { if (level && !bird()) writePrefs({ cameras: { [cameraKey(locId, level.id)]: cam } }); };
   document.querySelectorAll('#viewbar button[data-view]').forEach(b => (b.onclick = () => setView(b.dataset.view)));
   $('stackRow').hidden = model.levels.length < 2;
   $('stackMode').value = stackMode; $('exploded').checked = exploded; $('ceilings').checked = ceilings;
@@ -504,7 +523,7 @@ async function main() {
   // the sun moves: the light follows it every 5 minutes (sun.js); with no position there is no sun and the low end stays
   setInterval(applyLight, 5 * 60 * 1000);
   $('proj').onclick = () => { if (!view3d) return; const p = $('proj').classList.toggle('on') ? 'persp' : 'ortho'; writePrefs({ proj: p }); view3d.setProjection(p); keepCamera(view3d.getCamera()); };
-  $('resetView').onclick = () => { if (!view3d) return; view3d.resetView(); view3d.setProjection(projection()); keepCamera(view3d.getCamera()); };
+  $('resetView').onclick = () => { if (!view3d) return; view3d.resetView(); if (bird()) return; view3d.setProjection(projection()); keepCamera(view3d.getCamera()); };
   levelSel.onchange = () => {
     yardView = levelSel.value === YARD;
     level = model.levels.find(l => l.id === (yardView ? yardLevelId(model) : levelSel.value));
@@ -515,7 +534,7 @@ async function main() {
   };
   planReady = true;
   showLevel();
-  setView((params.get('view') || readPrefs().view) === '3d' ? '3d' : '2d');      // the URL, else what was used last
+  { const v = params.get('view') || readPrefs().view; setView(v === '3d' || v === 'birdseye' ? v : '2d'); }      // the URL, else what was used last
   if (!level) status(`${loc.name}: model has no levels yet`);
 
   // ---- entity panel ----

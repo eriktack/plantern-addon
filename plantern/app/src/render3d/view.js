@@ -18,6 +18,13 @@ import { DEFAULT_NIGHT_LIGHT } from '../model/night.js';
 import { assetPlacement } from '../model/assets.js';
 import { textureUrl, resolveSide } from '../model/materials.js';
 import { isDevice } from '../model/devices.js';
+import { birdCamera, clampAngle } from './birdseye.js';
+import { roomAt, roomWash, washColour } from '../ha/room-light.js';
+
+// The clean look in 3D (the bird's-eye view on a wall display, decision 323): one grey for walls, a dark floor, see-through
+// furniture, no textures; a lit room's floor is filled with its light, as in the clean plan (room-light.js).
+const CLEAN = { wall: 0x6b717c, floor: 0x1d2026, solid: 0x3a3f47, stair: 0x4a4f58, object: 0x8b93a1, other: 0x59606b };
+const CLEAN_OBJECT_OPACITY = 0.28, CLEAN_WASH = 0.84, CLEAN_LIFT = 0.5, CLEAN_GLOW = 0.45;   // the wash as strong as the clean plan's; walls glow a little of their own grey, so they read at night
 
 /**
  * three.js view of one level. Geometry comes only from levelPrisms() (pure, tested);
@@ -55,6 +62,10 @@ export function createView3d(container, hooks = {}) {
   const persp = new THREE.PerspectiveCamera(40, 1, 0.05, 500);
   let camera = ortho, controls = null, bounds = new THREE.Box3(), daylight = false, fixtures = new Map(), pickables = [];
   let settings = {};
+  let bird = null;           // the bird's-eye tilt in degrees (setBirdseye), or null for the free 3D view
+  let cleanBuild = false;    // the clean look (build({ clean })): its washes per room, and the lamps of each
+  const washes = new Map(), lampRoom = new Map(), cleanApps = new Map();
+  let cleanObjectMat = null;
   let transparent = false;   // setBackground: nothing behind the house (the page shows through), only its shadows on the ground
   let shadowBudget = SHADOW_COUNT.average;   // lamps that may cast shadows (setShadows)
   const leakOf = new Map();                  // lamp id → mm² of its reach that walls hide (geometry/leak.js), set by build
@@ -165,6 +176,12 @@ export function createView3d(container, hooks = {}) {
     controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = false;
     controls.maxPolarAngle = Math.PI / 2 - 0.05;   // stay above ground
+    if (bird !== null) {                            // the bird's-eye view: the tilt stays; drag pans, wheel and pinch zoom
+      controls.enableRotate = false;
+      controls.screenSpacePanning = true;
+      controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+    }
     controls.addEventListener('change', render);
     controls.addEventListener('end', () => hooks.onView?.(getCamera()));   // after a drag or zoom: the page may keep it
   }
@@ -199,8 +216,30 @@ export function createView3d(container, hooks = {}) {
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(container);
 
+  /** The bird's-eye camera over what is built (birdseye.js): perspective, north up, the floor framed. */
+  function frameBird() {
+    camera = persp;
+    const aspect = (container.clientWidth || 1) / (container.clientHeight || 1);
+    const c = birdCamera({ min: bounds.min.toArray(), max: bounds.max.toArray() }, bird, { fov: persp.fov, aspect });
+    persp.up.set(0, 1, 0);
+    persp.position.fromArray(c.position);
+    persp.zoom = 1;
+    persp.lookAt(...c.target);
+    persp.updateProjectionMatrix();
+    makeControls();
+    controls.target.fromArray(c.target);
+    controls.update();
+    resize();
+  }
+  /** The bird's-eye view at this tilt (0° straight down to 60°), or null for the free 3D view (the caller sets its projection). */
+  function setBirdseye(angle) {
+    bird = angle == null ? null : clampAngle(angle);
+    if (bird !== null) frameBird(); else makeControls();
+  }
+
   /** Isometric-ish view from the south-east, framing the whole model. */
   function resetView() {
+    if (bird !== null) return frameBird();
     const c = bounds.getCenter(new THREE.Vector3()), s = bounds.getSize(new THREE.Vector3());
     const span = Math.max(s.x, s.z, 4) + Math.max(0, s.y - 3) * 1.1, dir = new THREE.Vector3(0.75, 1.05, 0.95).normalize();
     ortho.userData.size = span * 1.05;
@@ -232,6 +271,12 @@ export function createView3d(container, hooks = {}) {
   }
 
   function material(p) {
+    if (cleanBuild && p.kind !== 'glass') {
+      const k = p.kind, col = ['wall', 'railing', 'rail', 'leaf', 'frame', 'sash', 'sill'].includes(k) ? CLEAN.wall : k === 'floor' ? CLEAN.floor : k === 'solid' || k === 'paint' ? CLEAN.solid : k === 'stair' || k === 'handrail' || k === 'post' ? CLEAN.stair : k === 'object' ? CLEAN.object : CLEAN.other;
+      const see = k === 'object' ? CLEAN_OBJECT_OPACITY : p.opacity != null && p.opacity < 1 ? p.opacity : 1;
+      const self = col === CLEAN.floor ? 0 : CLEAN_GLOW;
+      return new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: self, roughness: 0.95, metalness: 0, ...(see < 1 ? { transparent: true, opacity: see, depthWrite: false } : {}) });
+    }
     const opts = { color: p.sides ? 0xffffff : new THREE.Color(p.color), roughness: p.kind === 'glass' || p.cover === 'glass' ? 0.1 : 0.85, metalness: 0, vertexColors: !!p.sides };
     if (p.opacity != null && p.opacity < 1) Object.assign(opts, { transparent: true, opacity: p.opacity, depthWrite: false });
     return new THREE.MeshStandardMaterial(opts);
@@ -480,6 +525,7 @@ export function createView3d(container, hooks = {}) {
     retired.push(...root.children);          // given back after the next frame (releaseRetired)
     root.clear();
     fixtures.clear();
+    washes.clear(); lampRoom.clear(); cleanApps.clear();
     pickables = [];
     maskInput.length = 0;
   }
@@ -489,13 +535,14 @@ export function createView3d(container, hooks = {}) {
    * a level up, shift [dx, dy] sideways in the plan, for the exploded view). Lamps and switches of every shown level are live; the number of lamps casting
    * shadows is shared between them.
    */
-  function build({ level, geo, levels, settings: s, fixtureLabel = fx => fx.id, materials = {}, baseUrl = '', ceilings = false, assets = null, doorStates = null, keepView = false, dim = null, yard = null, cause = null, shadows = null, roofs = true }) {
+  function build({ level, geo, levels, settings: s, fixtureLabel = fx => fx.id, materials = {}, baseUrl = '', ceilings = false, assets = null, doorStates = null, keepView = false, dim = null, yard = null, cause = null, shadows = null, roofs = true, clean = false }) {
     const gen = ++buildGen;     // asset models that finish loading after a newer build are dropped
     const perfStart = perf ? performance.now() : 0, perfPrograms = perf ? renderer.info.programs.length : 0;
     framesSinceBuild = 0;
     hold();                     // nothing is drawn until the shaders of this build are there (present)
     const placeNow = [];        // the models that are already loaded: put in before the build is finished (placeAsset)
     clear();
+    cleanBuild = !!clean;
     settings = s;
     if (shadows != null) shadowBudget = shadows;   // how many lamps cast shadows is part of every shader: known before the first frame, not changed after it
     const shown = levels ?? (level ? [{ level, geo, lift: 0 }] : []);
@@ -529,6 +576,10 @@ export function createView3d(container, hooks = {}) {
         m.rotation.y = heading;
         // a lit object does not shadow its own light: the light sits inside its shade, so its stem, base and shade would throw dark wedges across the room
         m.traverse(c => { if (c.isMesh) { c.castShadow = !lit && !seeThrough(c.material); c.receiveShadow = true; } });   // glass and other see-through parts let the light pass
+        if (cleanBuild) {                                           // the clean look: every model one see-through grey, casting no shadow
+          cleanObjectMat ??= Object.assign(new THREE.MeshStandardMaterial({ color: CLEAN.object, roughness: 0.95, transparent: true, opacity: CLEAN_OBJECT_OPACITY, depthWrite: false }), { userData: { cached: true } });
+          m.traverse(c => { if (c.isMesh) { c.material = c.geometry?.userData?.glows && lit ? c.material : cleanObjectMat; c.castShadow = false; } });
+        }
         // the part that shines (the model's `glows` part: a shade, a globe) lights up while the lamp is on, as a strip does;
         // its material is this object's own copy, since every copy of a model shares the cached one
         if (lit) m.traverse(c => { if (c.isMesh && c.geometry?.userData?.glows) { c.material = c.material.clone(); c.material.userData.cached = false; c.userData.glow = true; } });
@@ -613,9 +664,9 @@ export function createView3d(container, hooks = {}) {
     const objectMeshes = new Map();
     for (const p of levelPrisms(level, geo, materials, { ceilings, doorStates, roofs })) {
       let geom = p.bar ? barGeometry(THREE, p.bar.a, p.bar.b, p.bar.diameter) : p.ball ? ballGeometry(THREE, p.ball.center, p.ball.diameter) : p.circle ? cylinderGeometry(THREE, p.circle.center, p.circle.diameter / 2, p.z0, p.z1) : prismGeometry(THREE, p.poly, p.z0, p.z1, p.slope, p.holes), mat;
-      if (p.sides) paintSides(geom, p.sides);
+      if (p.sides && !cleanBuild) paintSides(geom, p.sides);
       mat = material(p);
-      if (p.sides?.tex) ({ geometry: geom, materials: mat } = texturedWall(geom, p, baseUrl, mat));
+      if (cleanBuild) { /* one grey, no textures */ } else if (p.sides?.tex) ({ geometry: geom, materials: mat } = texturedWall(geom, p, baseUrl, mat));
       else if (p.tex) mat = texturedSurface(geom, p, baseUrl, mat);
       // `dim` ({ ids, opacity }): the walls round the thing being edited (and the pieces of them round its openings) are drawn see-through (the Editor's preview)
       const dimmed = !!dim && ['wall', 'railing', 'rail'].includes(p.kind) && dim.ids.has(p.id);
@@ -630,6 +681,7 @@ export function createView3d(container, hooks = {}) {
       g.add(m);
       if (p.kind === 'object') objectMeshes.set(p.id, m);
     }
+    if (cleanBuild) addWashes(level, geo, g);
     if (assets) for (const o of level.objects || []) if (o.kind === 'asset') placeAsset(o, geo, g, objectMeshes.get(o.id), (level.fixtures || []).find(f => f.derived && f.id === o.id));
 
 
@@ -806,8 +858,36 @@ export function createView3d(container, hooks = {}) {
     }
   }
 
+  // the clean look: a thin plate over each room's floor, filled with the light of its lamps that are on (as the clean plan's wash)
+  function addWashes(level, geo, g) {
+    for (const fx of level.fixtures || []) {
+      if ((fx.kind !== 'lamp' && fx.kind !== 'strip') || isDevice(fx)) continue;
+      const room = roomAt(level, geo.fixturePos(fx));
+      if (room) lampRoom.set(fx.id, room);
+    }
+    const rooms = new Set(lampRoom.values());
+    for (const r of level.rooms || []) {
+      if (!rooms.has(r.id) || !(r.polygon?.length >= 3) || r.floor === 'none') continue;
+      const z = r.floorOffset || 0;
+      const m = new THREE.Mesh(prismGeometry(THREE, r.polygon, z + 4, z + 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));   // its colour as the plan has it, not tone-mapped
+      m.name = `${r.id}:wash`;
+      m.visible = false;
+      g.add(m);
+      washes.set(r.id, m);
+    }
+  }
+  function updateWash(room) {
+    const m = washes.get(room);
+    if (!m) return;
+    const w = roomWash([...lampRoom].filter(([, rm]) => rm === room).map(([id]) => cleanApps.get(id)).filter(Boolean));
+    const rgb = washColour(w.rgb, CLEAN_LIFT);
+    m.visible = !!rgb;
+    if (rgb) { m.material.color.set(`rgb(${rgb.join(',')})`); m.material.opacity = CLEAN_WASH * (0.35 + 0.65 * w.strength); }
+  }
+
   /** a = appearance(state): { available, on, brightness 0..1, rgb } */
   function setFixture(id, a) {
+    if (cleanBuild && lampRoom.has(id)) { cleanApps.set(id, a); updateWash(lampRoom.get(id)); }
     const f = fixtures.get(id);
     if (!f) return;
     const prev = f.state;
@@ -950,5 +1030,5 @@ export function createView3d(container, hooks = {}) {
   }
 
   setDaylight(false);
-  return { build, setFixture, setShadows, setNightLight, setSunlight, setLight, setDaylight, setBackground, setProjection, resetView, frame, getCamera, setCamera, render, dispose, root, isDaylight: () => daylight };
+  return { build, setFixture, setBirdseye, isBirdseye: () => bird !== null, setShadows, setNightLight, setSunlight, setLight, setDaylight, setBackground, setProjection, resetView, frame, getCamera, setCamera, render, dispose, root, isDaylight: () => daylight };
 }

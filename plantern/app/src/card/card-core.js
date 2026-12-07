@@ -11,7 +11,7 @@ export const STACK_CHOICES = STACK_MODES;
 /** Where the add-on mirrors the houses (S15); the editor looks here for the list of houses. */
 export const DEFAULT_INDEX = '/local/plantern/locations/index.json';
 
-export const CARD_VIEWS = ['2d', '3d'];
+export const CARD_VIEWS = ['2d', '3d', 'birdseye'];
 /** dark: the plan's own dark background; card: the theme's card colour; transparent: no card chrome either, the dashboard shows through. */
 export const CARD_BACKGROUNDS = ['dark', 'card', 'transparent'];
 /** normal: the plan as the viewer draws it; clean: the clean plan for a wall display (docs/plans/clean-plan.md, decision 322). */
@@ -26,7 +26,10 @@ export function cardConfig(config) {
   const height = config.height === undefined || config.height === '' ? undefined : Number(config.height);
   if (height !== undefined && !(height >= 120 && height <= 2000)) throw new Error('height is in pixels, between 120 and 2000.');
   const view = config.view === undefined || config.view === '' ? undefined : String(config.view).toLowerCase();
-  if (view !== undefined && !CARD_VIEWS.includes(view)) throw new Error(`view is "2d" or "3d", not "${config.view}".`);
+  if (view !== undefined && !CARD_VIEWS.includes(view)) throw new Error(`view is "2d", "3d" or "birdseye", not "${config.view}".`);
+  // angle: the tilt of the bird's-eye view, 0 (straight down) to 60 degrees; empty = 30 (decision 323)
+  const angle = config.angle === undefined || config.angle === '' || config.angle === null ? undefined : Number(config.angle);
+  if (angle !== undefined && !(angle >= 0 && angle <= 60)) throw new Error('angle is the tilt of the bird\'s-eye view in degrees, between 0 (straight down) and 60.');
   const background = config.background === undefined || config.background === '' ? undefined : String(config.background).toLowerCase();
   if (background !== undefined && !CARD_BACKGROUNDS.includes(background)) throw new Error(`background is one of ${CARD_BACKGROUNDS.join(', ')}, not "${config.background}".`);
   const style = config.style === undefined || config.style === '' ? undefined : String(config.style).toLowerCase();
@@ -56,6 +59,7 @@ export function cardConfig(config) {
     ...(levels.length ? { levels } : {}),
     ...(cycle !== undefined ? { cycle } : {}),
     ...(view && view !== '2d' ? { view } : {}),
+    ...(angle !== undefined ? { angle } : {}),
     ...(background && background !== 'dark' ? { background } : {}),
     ...(style === 'clean' ? { style } : {}),
     ...(config.level ? { level: String(config.level) } : {}),
