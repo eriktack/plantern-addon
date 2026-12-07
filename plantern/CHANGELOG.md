@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.60
+
+- Bird's-eye: straight down by default; big finger-sized lamp, strip and switch icons
+
 ## 0.8.59
 
 - Bird's-eye view: one floor from above at a tilt (view: birdseye, angle:), clean with style: clean

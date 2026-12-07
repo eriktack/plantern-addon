@@ -7,7 +7,7 @@
 //   levels: [<level id>, …]   (optional: only these floors. One: that floor, no picker. Several: shown together, no picker)
 //   cycle: <seconds>          (optional: with several floors, show them one at a time, a slideshow; no levels = all of them)
 //   view: 2d | 3d | birdseye  (optional, what it opens on; the header has a switch. birdseye: one floor from above at a tilt, north up)
-//   angle: 0-60               (optional: the bird's-eye tilt in degrees, 0 straight down; empty = 30)
+//   angle: 0-60               (optional: the bird's-eye tilt in degrees, 0 straight down; empty = 0)
 //   style: normal | clean     (optional: clean is the calm plan for a wall display: lit rooms filled with their light, a tap in a room switches its lamp or lists its lamps)
 //   background: dark | card | transparent   (optional: the plan's dark, the theme's card colour, or the dashboard behind; on a light theme the plan goes light)
 //   shadows: none | few | average | lots | all   (optional: how many lamps cast shadows in 3D; empty = the house's setting for this kind of device)
@@ -485,7 +485,7 @@ class PlanternCardEditor extends HTMLElement {
           <div style="opacity:.7;font-size:.9em;margin-top:4px">None ticked: all floors, with a floor picker. One: only that floor. Several: shown together (or one at a time with a slideshow), no picker.</div></fieldset>
         <label>Slideshow: seconds per floor (empty = off)<br><input id="cycle" type="number" min="2" max="3600" value="${esc(c.cycle ?? '')}"></label>` : ''}
         <label>Opens in<br><select id="view">${[['2d', '2D plan'], ['3d', '3D view'], ['birdseye', "Bird's-eye (one floor from above)"]].map(([v, n]) => `<option value="${v}"${(c.view || '2d') === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
-        <label>Bird's-eye tilt in degrees, 0 = straight down (empty: 30)<br><input id="angle" type="number" min="0" max="60" step="5" value="${esc(c.angle ?? '')}"></label>
+        <label>Bird's-eye tilt in degrees, 0 = straight down (empty: 0)<br><input id="angle" type="number" min="0" max="60" step="5" value="${esc(c.angle ?? '')}"></label>
         <label>Style of the plan<br><select id="style"><option value="normal"${c.style === 'clean' ? '' : ' selected'}>Normal</option><option value="clean"${c.style === 'clean' ? ' selected' : ''}>Clean (for a wall display: lit rooms filled with their light, a tap in a room switches its lamps)</option></select></label>
         <label>Background<br><select id="background">${[['dark', "Dark (the plan's own)"], ['card', 'Card colour (follows the theme)'], ['transparent', 'Transparent (the dashboard shows through)']].map(([v, n]) => `<option value="${v}"${(c.background || 'dark') === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
         <label>Shadows in 3D (empty: the house's setting for this kind of device)<br><select id="shadows">${['', ...SHADOW_LEVELS].map(v => `<option value="${v}"${(c.shadows || '') === v ? ' selected' : ''}>${v ? esc(SHADOW_LABEL[v]) : 'House setting'}</option>`).join('')}</select></label>

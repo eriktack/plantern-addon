@@ -2,7 +2,7 @@
 // Pure: no three.js. In three.js coordinates (metres, y up, plan north = −z; render3d/coords.js).
 //   angle 0° looks straight down; 60° is the steepest offered. The camera stands south of the floor and looks north, so north stays up.
 
-export const BIRD_ANGLE = 30;            // the default tilt (Erik, 2026-12-07)
+export const BIRD_ANGLE = 0;             // the default tilt: straight down, like the plan (Erik, 2026-12-07; first 30°)
 export const BIRD_MAX = 60;
 const MIN = 0.5;                         // straight down exactly would leave three.js's camera without an up direction
 

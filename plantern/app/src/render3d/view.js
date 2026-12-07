@@ -65,6 +65,7 @@ export function createView3d(container, hooks = {}) {
   let bird = null;           // the bird's-eye tilt in degrees (setBirdseye), or null for the free 3D view
   let cleanBuild = false;    // the clean look (build({ clean })): its washes per room, and the lamps of each
   const washes = new Map(), lampRoom = new Map(), cleanApps = new Map();
+  const icons = new Map();   // the bird's-eye view's lamp and switch icons: fixture id → { sprite, ctx, tex, kind }, a fixed size on screen
   let cleanObjectMat = null;
   let transparent = false;   // setBackground: nothing behind the house (the page shows through), only its shadows on the ground
   let shadowBudget = SHADOW_COUNT.average;   // lamps that may cast shadows (setShadows)
@@ -208,6 +209,7 @@ export function createView3d(container, hooks = {}) {
     if (w !== sized[0] || h !== sized[1]) { renderer.setSize(w, h, false); sized = [w, h]; }   // setting a canvas's size empties it: only when it changed, so the last frame stays while a build waits
     persp.aspect = aspect;
     persp.updateProjectionMatrix();
+    sizeIcons();
     const size = ortho.userData.size || 10;
     Object.assign(ortho, { left: -size * aspect / 2, right: size * aspect / 2, top: size / 2, bottom: -size / 2 });
     ortho.updateProjectionMatrix();
@@ -526,6 +528,8 @@ export function createView3d(container, hooks = {}) {
     root.clear();
     fixtures.clear();
     washes.clear(); lampRoom.clear(); cleanApps.clear();
+    for (const i of icons.values()) i.tex.dispose();
+    icons.clear();
     pickables = [];
     maskInput.length = 0;
   }
@@ -734,6 +738,7 @@ export function createView3d(container, hooks = {}) {
         fixtures.set(fx.id, { kind: 'switch', box });
       }
     }
+    if (bird !== null) addIcons(level, g);
     }
 
     /**
@@ -885,8 +890,61 @@ export function createView3d(container, hooks = {}) {
     if (rgb) { m.material.color.set(`rgb(${rgb.join(',')})`); m.material.opacity = CLEAN_WASH * (0.35 + 0.65 * w.strength); }
   }
 
+  // ---- the bird's-eye view's icons (decision 323): every lamp, LED strip and switch as a big symbol, always on top and the same size on
+  // screen however far the view is zoomed, so a finger can hit it on a wall display. A lamp is the clean plan's circle with a cross,
+  // filled in its light when on; a strip a bar; a switch a rounded square. They are what is clicked.
+  const ICON_PX = { lamp: 46, strip: 46, switch: 34 };
+  function sizeIcons() {
+    const h = container.clientHeight || 1, k = 2 * Math.tan(persp.fov * Math.PI / 360) / h;
+    for (const i of icons.values()) i.sprite.scale.setScalar(ICON_PX[i.kind] * k);
+  }
+  function drawIcon(i, a) {
+    const c = i.ctx, on = a?.available && a.on, col = a?.rgb ? `rgb(${a.rgb.join(',')})` : '#ffd27a';
+    c.clearRect(0, 0, 128, 128);
+    c.lineWidth = 9; c.setLineDash(a && !a.available ? [14, 10] : []);
+    c.fillStyle = on ? col : '#1d2128';
+    c.strokeStyle = a && !a.available ? '#e5534b' : on ? '#ffffff' : '#a3abb8';
+    c.beginPath();
+    if (i.kind === 'lamp') c.arc(64, 64, 54, 0, Math.PI * 2);
+    else if (i.kind === 'strip') c.roundRect(8, 40, 112, 48, 24);
+    else c.roundRect(14, 14, 100, 100, 22);
+    c.fill(); c.stroke();
+    c.setLineDash([]);
+    if (i.kind === 'lamp') {                                     // the cross of the schematic lamp
+      c.strokeStyle = on ? '#2a2418' : '#a3abb8'; c.lineWidth = 8;
+      c.beginPath(); c.moveTo(30, 30); c.lineTo(98, 98); c.moveTo(98, 30); c.lineTo(30, 98); c.stroke();
+    } else if (i.kind === 'switch') {
+      c.fillStyle = on ? '#2a2418' : '#a3abb8';
+      c.beginPath(); c.arc(64, on ? 46 : 82, 16, 0, Math.PI * 2); c.fill();
+    }
+    i.tex.needsUpdate = true;
+  }
+  function addIcons(level, g) {
+    for (const fx of level.fixtures || []) {
+      const f = fixtures.get(fx.id);
+      if (!f) continue;
+      const at = f.kind === 'lamp' ? f.light.position : f.kind === 'strip' ? (f.lights[1] ?? f.lights[0])?.position : f.box?.position;
+      if (!at) continue;
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, toneMapped: false }));
+      sprite.position.copy(at);
+      sprite.renderOrder = 10;
+      sprite.name = `${fx.id}:icon`;
+      sprite.userData = { fixture: fx, label: f.bulb?.userData.label ?? f.box?.userData.label ?? fx.name ?? fx.id };
+      g.add(sprite);
+      pickables.push(sprite);
+      const i = { sprite, ctx: canvas.getContext('2d'), tex, kind: f.kind };
+      icons.set(fx.id, i);
+      drawIcon(i, f.state);
+    }
+    sizeIcons();
+  }
+
   /** a = appearance(state): { available, on, brightness 0..1, rgb } */
   function setFixture(id, a) {
+    if (icons.has(id)) drawIcon(icons.get(id), a);
     if (cleanBuild && lampRoom.has(id)) { cleanApps.set(id, a); updateWash(lampRoom.get(id)); }
     const f = fixtures.get(id);
     if (!f) return;

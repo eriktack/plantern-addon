@@ -27,7 +27,7 @@ export function cardConfig(config) {
   if (height !== undefined && !(height >= 120 && height <= 2000)) throw new Error('height is in pixels, between 120 and 2000.');
   const view = config.view === undefined || config.view === '' ? undefined : String(config.view).toLowerCase();
   if (view !== undefined && !CARD_VIEWS.includes(view)) throw new Error(`view is "2d", "3d" or "birdseye", not "${config.view}".`);
-  // angle: the tilt of the bird's-eye view, 0 (straight down) to 60 degrees; empty = 30 (decision 323)
+  // angle: the tilt of the bird's-eye view, 0 (straight down) to 60 degrees; empty = 0 (decision 323)
   const angle = config.angle === undefined || config.angle === '' || config.angle === null ? undefined : Number(config.angle);
   if (angle !== undefined && !(angle >= 0 && angle <= 60)) throw new Error('angle is the tilt of the bird\'s-eye view in degrees, between 0 (straight down) and 60.');
   const background = config.background === undefined || config.background === '' ? undefined : String(config.background).toLowerCase();
