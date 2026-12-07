@@ -7,6 +7,7 @@
 //   levels: [<level id>, …]   (optional: only these floors. One: that floor, no picker. Several: shown together, no picker)
 //   cycle: <seconds>          (optional: with several floors, show them one at a time, a slideshow; no levels = all of them)
 //   view: 2d | 3d             (optional, what it opens on; the header has a switch)
+//   style: normal | clean     (optional: clean is the calm plan for a wall display: lit rooms filled with their light, a tap in a room switches its lamp or lists its lamps)
 //   background: dark | card | transparent   (optional: the plan's dark, the theme's card colour, or the dashboard behind; on a light theme the plan goes light)
 //   shadows: none | few | average | lots | all   (optional: how many lamps cast shadows in 3D; empty = the house's setting for this kind of device)
 //   light: default | daylight | set   (optional, 3D: default (day/night) follows the sun at the house, daylight keeps it on, set holds the light at the low end of the range)
@@ -16,7 +17,9 @@
 // Everything but the DOM lives in card-core.js, ../ha/fixture.js and the same geometry and plan modules the viewer uses.
 
 import { cardConfig, houseUrls, housesFromIndex, chooseCardLevel, cardPool, entryLevel, YARD_ENTRY, nextLevel, stepLevel, cardStack, STACK_CHOICES, DEFAULT_INDEX } from './card-core.js';
-import { paletteFor, backgroundColour } from '../render2d/palette.js';
+import { paletteFor, backgroundColour, CLEAN_PALETTE } from '../render2d/palette.js';
+import { roomTap } from '../ha/room-light.js';
+import { createRoomCard } from '../room-card.js';
 import { readPrefs, writePrefs } from '../model/prefs.js';
 import { shadowLevel, SHADOW_COUNT, SHADOW_LEVELS, SHADOW_LABEL } from '../model/shadows.js';
 import { lightFor, lightPercents, LIGHT_MODES, LIGHT_LABELS } from '../model/light.js';
@@ -228,6 +231,14 @@ class PlanternCard extends HTMLElement {
       },
     };
     let view3d = null;
+    // the clean plan's room card (CL5): the lamps of a room, each switched with a tap; `view` is the plan it was opened on
+    const roomCard = createRoomCard(root.querySelector('.stage'), {
+      onToggle: fx => hooks.onFixtureClick(fx),
+      onAll: (fxs, on) => fxs.forEach(fx => { const a = roomCard.view?.appearanceOf(fx.id); if (a?.available && !!a.on !== on) hooks.onFixtureClick(fx); }),
+      label: fixtureLabel,
+      appearance: fx => roomCard.view?.appearanceOf(fx.id),
+    });
+    hooks.onAppearance = id => { if (roomCard.has(id)) roomCard.update(); };
     // asset models of the house (its own assets/ folder; the card has no shared one), decision 146; the models of its library objects are published by
     // the add-on next to the house's files (glb/index.json, glb/<hash>.glb), because the card cannot reach the add-on's API (docs/archive/2026-10-20-card-blueprint-models.md)
     // models that have loaded redraw the plans once after a quiet moment, not once each; the 3D view places each model itself when it arrives
@@ -238,7 +249,7 @@ class PlanternCard extends HTMLElement {
     // the plan's colours: the dark plan, or the light one on a light theme (CD3); the 3D shadows: the house's setting for this device, or the card's own (CD6)
     // (what the plan sits on is read again when the dashboard's theme changes, see `set hass`)
     const cardStyle = getComputedStyle(root.querySelector('ha-card'));
-    const pickPalette = () => paletteFor(cfg.background, backgroundColour(cfg.background, name => cardStyle.getPropertyValue(name)));
+    const pickPalette = () => cfg.style === 'clean' ? CLEAN_PALETTE : paletteFor(cfg.background, backgroundColour(cfg.background, name => cardStyle.getPropertyValue(name)));
     let palette = pickPalette();
     this._themeChanged = () => { const next = pickPalette(); if (next !== palette) { palette = next; renderPlans(); } };
     const deviceKind = () => (globalThis.matchMedia?.('(pointer: coarse)').matches ? 'mobile' : 'desktop');
@@ -274,6 +285,7 @@ class PlanternCard extends HTMLElement {
     // ---- the floors on show ----
     const renderPlans = ({ with3d = true } = {}) => {
       plansAfterAssets.cancel();
+      roomCard.close();
       this._ro?.disconnect();
       plansEl.replaceChildren();
       for (const p of this._plans) p.view.dispose();                // the old views let go of the window's resize listener
@@ -287,7 +299,10 @@ class PlanternCard extends HTMLElement {
         block.innerHTML = `<svg></svg>${list.length > 1 ? `<span class="cap">${esc(levelName(e))}</span>` : ''}`;
         plansEl.append(block);
         const svg = block.querySelector('svg');
-        const view = createPlanView(svg, { interactive: false, palette, ...hooks });   // the page keeps its scroll; only taps on lamps and switches act
+        const view = createPlanView(svg, { interactive: false, palette, ...hooks, onRoomClick: (room, ev) => {   // the clean plan: one lamp toggles, more open the room card (CL5)
+          const t = roomTap(view.lampsIn(room.id));
+          if (t?.toggle) hooks.onFixtureClick(t.toggle); else if (t?.card) { roomCard.view = view; roomCard.open(room, t.card, ev); }
+        } });   // the page keeps its scroll; only taps on lamps and switches act
         const underlays = cfg.underlay && l ? placedUnderlays(model, l.id, geos.get(l.id)).map(u => ({ ...u, href: baseUrl + u.file })) : [];   // the house's photo under the plan (underlay: true)
         if (e?.yard) {
           // the Yard view (Y12): the ground floor with everything on it, the yard at full strength, the roofs of the floors above, framed to the whole yard
@@ -453,6 +468,7 @@ class PlanternCardEditor extends HTMLElement {
           <div style="opacity:.7;font-size:.9em;margin-top:4px">None ticked: all floors, with a floor picker. One: only that floor. Several: shown together (or one at a time with a slideshow), no picker.</div></fieldset>
         <label>Slideshow: seconds per floor (empty = off)<br><input id="cycle" type="number" min="2" max="3600" value="${esc(c.cycle ?? '')}"></label>` : ''}
         <label>Opens in<br><select id="view"><option value="2d"${c.view === '3d' ? '' : ' selected'}>2D plan</option><option value="3d"${c.view === '3d' ? ' selected' : ''}>3D view</option></select></label>
+        <label>Style of the plan<br><select id="style"><option value="normal"${c.style === 'clean' ? '' : ' selected'}>Normal</option><option value="clean"${c.style === 'clean' ? ' selected' : ''}>Clean (for a wall display: lit rooms filled with their light, a tap in a room switches its lamps)</option></select></label>
         <label>Background<br><select id="background">${[['dark', "Dark (the plan's own)"], ['card', 'Card colour (follows the theme)'], ['transparent', 'Transparent (the dashboard shows through)']].map(([v, n]) => `<option value="${v}"${(c.background || 'dark') === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
         <label>Shadows in 3D (empty: the house's setting for this kind of device)<br><select id="shadows">${['', ...SHADOW_LEVELS].map(v => `<option value="${v}"${(c.shadows || '') === v ? ' selected' : ''}>${v ? esc(SHADOW_LABEL[v]) : 'House setting'}</option>`).join('')}</select></label>
         <label>Light in 3D<br><select id="light">${LIGHT_MODES.map(m => `<option value="${m}"${(c.light || 'default') === m ? ' selected' : ''}>${esc(LIGHT_LABELS[m])}</option>`).join('')}</select></label>
@@ -474,9 +490,9 @@ class PlanternCardEditor extends HTMLElement {
         const v = this.querySelector(id)?.value.trim();
         if (v) next[k] = k === 'title' ? v : Number(v); else delete next[k];
       }
-      for (const k of ['view', 'background']) {
+      for (const k of ['view', 'background', 'style']) {
         const v = this.querySelector(`#${k}`).value;
-        if (v && v !== (k === 'view' ? '2d' : 'dark')) next[k] = v; else delete next[k];
+        if (v && v !== ({ view: '2d', background: 'dark', style: 'normal' })[k]) next[k] = v; else delete next[k];
       }
       if (this.querySelector('#levels') && ev?.target?.id !== 'house') {
         const ids = [...this.querySelectorAll('#levels input:checked')].map(i => i.dataset.l);

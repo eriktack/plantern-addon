@@ -14,6 +14,8 @@ export const DEFAULT_INDEX = '/local/plantern/locations/index.json';
 export const CARD_VIEWS = ['2d', '3d'];
 /** dark: the plan's own dark background; card: the theme's card colour; transparent: no card chrome either, the dashboard shows through. */
 export const CARD_BACKGROUNDS = ['dark', 'card', 'transparent'];
+/** normal: the plan as the viewer draws it; clean: the clean plan for a wall display (docs/plans/clean-plan.md, decision 322). */
+export const CARD_STYLES = ['normal', 'clean'];
 
 /** Check a card config { location, level?, levels?, cycle?, title?, height?, view?, background? }; returns the cleaned config or throws a message for the dashboard editor. */
 export function cardConfig(config) {
@@ -27,6 +29,8 @@ export function cardConfig(config) {
   if (view !== undefined && !CARD_VIEWS.includes(view)) throw new Error(`view is "2d" or "3d", not "${config.view}".`);
   const background = config.background === undefined || config.background === '' ? undefined : String(config.background).toLowerCase();
   if (background !== undefined && !CARD_BACKGROUNDS.includes(background)) throw new Error(`background is one of ${CARD_BACKGROUNDS.join(', ')}, not "${config.background}".`);
+  const style = config.style === undefined || config.style === '' ? undefined : String(config.style).toLowerCase();
+  if (style !== undefined && !CARD_STYLES.includes(style)) throw new Error(`style is "normal" or "clean", not "${config.style}".`);
   const levels = (Array.isArray(config.levels) ? config.levels : String(config.levels ?? '').split(','))
     .map(x => String(x).trim()).filter(Boolean).filter((x, i, a) => a.indexOf(x) === i);
   const cycle = config.cycle === undefined || config.cycle === '' || config.cycle === null ? undefined : Number(config.cycle);
@@ -53,6 +57,7 @@ export function cardConfig(config) {
     ...(cycle !== undefined ? { cycle } : {}),
     ...(view && view !== '2d' ? { view } : {}),
     ...(background && background !== 'dark' ? { background } : {}),
+    ...(style === 'clean' ? { style } : {}),
     ...(config.level ? { level: String(config.level) } : {}),
     ...(config.title ? { title: String(config.title) } : {}),
     ...(height !== undefined ? { height } : {}),

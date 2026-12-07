@@ -42,6 +42,9 @@ import { createFloorSwitch, showFloorSwitch } from './floor-switch.js';
 import { placedUnderlays } from './model/underlays.js';
 import { normalizeLayers, setLayerStep, layersInModel } from './model/device-layers.js';
 import { DARK_PALETTE, CLEAN_PALETTE } from './render2d/palette.js';
+import { roomTap } from './ha/room-light.js';
+import { fallbackName } from './model/names.js';
+import { createRoomCard } from './room-card.js';
 import { wifiInputs } from './model/wifi.js';
 import { yardLevelId, yardName, roofsAbove as roofsAboveOf } from './model/yard.js';
 enhanceAll();
@@ -217,14 +220,36 @@ async function main() {
   }
 
   // ---- view + tools ----
-  let measure = null;
+  let measure = null, roomCard = null;
+  // the clean plan for a wall display (docs/plans/clean-plan.md, decision 322): ?look=clean or ?look=normal, else this browser's choice
+  const cleanLook = () => (params.get('look') ? params.get('look') === 'clean' : readPrefs().look === 'clean');
   const view = createPlanView($('plan'), {
-    ...(params.get('look') === 'clean' ? { palette: CLEAN_PALETTE } : {}),   // the clean plan for a wall display (docs/plans/clean-plan.md); the panel's choice is CL6
+    palette: cleanLook() ? CLEAN_PALETTE : DARK_PALETTE,
+    onRoomClick: (room, ev) => {                                   // CL5: one lamp toggles, more open the room card
+      if (measure?.isActive()) return;
+      const t = roomTap(view.lampsIn(room.id));
+      if (t?.toggle) toggleFixture(t.toggle); else if (t?.card) roomCard.open(room, t.card, ev);
+    },
+    onAppearance: id => { if (roomCard?.has(id)) roomCard.update(); },
     onFixtureClick: fx => { if (!measure?.isActive()) toggleFixture(fx); },
     onDeviceClick: (fx, ev) => { if (!measure?.isActive()) openDevice(fx, ev); },
     onTap: e => measure?.tap(e),
     onHover: e => measure?.hoverAt(e),
     onView: () => measure?.draw(),
+  });
+  roomCard = createRoomCard(document.querySelector('main'), {
+    onToggle: fx => toggleFixture(fx),
+    onAll: (fxs, on) => fxs.forEach(fx => { const a = view.appearanceOf(fx.id); if (a?.available && !!a.on !== on) toggleFixture(fx); }),
+    label: fx => fallbackName(fx, 'fixture'),
+    appearance: fx => view.appearanceOf(fx.id),
+  });
+  $('cleanOn').checked = cleanLook();
+  $('cleanOn').addEventListener('change', e => {
+    writePrefs({ look: e.target.checked ? 'clean' : undefined });
+    if (params.get('look')) { params.delete('look'); history.replaceState(null, '', `?${params}`); }   // the choice wins over the link from now on
+    roomCard.close();
+    view.setPalette(e.target.checked ? CLEAN_PALETTE : DARK_PALETTE);
+    drawPlan();
   });
   measure = createMeasureTool({
     view, model, getState: state,

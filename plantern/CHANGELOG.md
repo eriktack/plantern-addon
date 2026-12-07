@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.58
+
+- The clean plan for a wall display: style: clean in the card (and its editor), Clean in the viewer's 2D panel; lit rooms filled with a golden light, schematic lamps, a tap in a room switches its lamp or lists its lamps
+
 ## 0.8.57
 
 - A tap on an LED strip in the 2D plan switches it on or off (it did nothing before).

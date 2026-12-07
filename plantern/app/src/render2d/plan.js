@@ -23,7 +23,7 @@ import { headingFromBearing } from '../model/orientation.js';
 import { cameraCone, sectorOutline, panSpan, reachArea, wifiGrid, wifiStep } from '../geometry/coverage.js';
 import { parseColour } from './palette.js';
 import { roofPieces } from '../geometry/roof.js';
-import { roomAt as roomOf, roomWash } from '../ha/room-light.js';
+import { roomAt as roomOf, roomWash, washColour } from '../ha/room-light.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const el = (t, a = {}, parent) => {
@@ -207,19 +207,25 @@ const BULB_PATH = 'M -46 52 C -118 12 -102 -104 0 -104 C 102 -104 118 12 46 52 Z
 
 /** A strip's many overlapping glows are each dimmer than a lamp's, so they add up to about one lamp's light. */
 const STRIP_GLOW = 0.55;
-const PADLOCK_MM = 260;                 // width of a door's padlock in the plan
+const PADLOCK_MM = 260;
+const LAMP_R = 220;
+/** The rooms on the wall face a fixture is attached to (its own side), for which room's wash it lights. */
+const sideRooms = (geo, fx) => {
+  const w = fx.attach?.wall && geo.wallById?.get(fx.attach.wall);
+  return w?.rooms || [];
+};                     // the clean plan's lamp symbol, radius in mm                 // width of a door's padlock in the plan
 /**
  * SVG plan renderer + pan/zoom. Reads only derived geometry (buildLevelGeometry), never computes its own.
- * hooks: { onFixtureClick(fx, ev), onDeviceClick(fx, ev) (a device's icon, DV10), onTap(ev), onHover(ev), onView(), interactive, palette (render2d/palette.js; default dark) }
+ * hooks: { onFixtureClick(fx, ev), onDeviceClick(fx, ev) (a device's icon, DV10), onRoomClick(room, ev) and onAppearance(fixtureId) (the clean plan's room card, CL5), onTap(ev), onHover(ev), onView(), interactive, palette (render2d/palette.js; default dark) }
  * interactive: false = no pan/zoom (and the page keeps its scroll), for a plan inside a dashboard card.
  */
 export function createPlanView(svg, hooks = {}) {
-  const palette = hooks.palette || DARK_PALETTE;     // the colours of the plan (render2d/palette.js)
+  let palette = hooks.palette || DARK_PALETTE;     // the colours of the plan (render2d/palette.js)
   const vb = { x: 0, y: 0, w: 1, h: 1 };
   let fixEls = {}, lightEls = {}, overlay = null, bounds = null;
   // the clean plan (decision 322): a wash per lit room, glows kept in their room, lamp dots with a halo
-  const clean = !!palette.clean;
-  let washEls = new Map(), fixRoom = new Map(), apps = new Map(), fixHalo = {}, roomClips = new Map();
+  let clean = !!palette.clean;
+  let drawnLevel = null, labelEls = new Map(), washEls = new Map(), fixRoom = new Map(), apps = new Map(), fixHalo = {}, roomClips = new Map();
 
   const pxScale = () => vb.w / (svg.clientWidth || 1);
   function setVB() {
@@ -247,12 +253,13 @@ export function createPlanView(svg, hooks = {}) {
 
   function render({ level, geo, settings, fixtureLabel = fx => fx.id, materials = {}, baseUrl = '', assetStatus = () => 'unknown', assetColour = () => null, doorStates = null, underlays = [], devices = null, yard = null, yardView = false, roofs = [] }) {
     svg.replaceChildren();
-    fixEls = {}; lightEls = {}; washEls = new Map(); fixRoom = new Map(); apps = new Map(); fixHalo = {}; roomClips = new Map();
+    drawnLevel = level;
+    fixEls = {}; lightEls = {}; labelEls = new Map(); washEls = new Map(); fixRoom = new Map(); apps = new Map(); fixHalo = {}; roomClips = new Map();
     const defs = el('defs', {}, svg), layer = id => el('g', { id }, svg);
     drawUnderlays(layer('underlay'), level && !clean ? underlays : []);   // the clean plan has no photo under it: calm, for a wall display
     // the yard: at full strength in the Yard view, faint around the ground floor (docs/archive/2026-12-07-yard-plan.md Y3, Y5)
     if (level && yard && (!clean || yardView)) { const gy = layer('yard'); if (!yardView) gy.setAttribute('opacity', '0.45'); drawYard(gy, yard, palette, materials, baseUrl, defs); }
-    const gFloor = layer('floor'), gWash = clean ? layer('wash') : null, gLight = layer('light'), gCov = layer('coverage'), gObj = layer('objects'), gWall = layer('walls'), gRoof = layer('roofs'), gFix = layer('fixtures'), gDev = layer('devices');
+    const gFloor = layer('floor'), gWash = clean ? layer('wash') : null, gLabels = clean ? layer('labels') : null, gLight = layer('light'), gCov = layer('coverage'), gObj = layer('objects'), gWall = layer('walls'), gRoof = layer('roofs'), gFix = layer('fixtures'), gDev = layer('devices');
     overlay = layer('overlay');
     const all = [];
     if (!level) {
@@ -263,14 +270,27 @@ export function createPlanView(svg, hooks = {}) {
     for (const r of level.rooms || []) {
       // no floor (open to the level below): darker, outline dashed
       if (clean && r.polygon?.length >= 3) {                       // the room's wash (shown when a lamp in it is on) and the clip its glows stay in
-        washEls.set(r.id, el('polygon', { points: svgPoints(r.polygon), fill: 'none', 'pointer-events': 'none', 'data-wash': r.id }, gWash));
         const cp = el('clipPath', { id: `room_${r.id}` }, defs); el('polygon', { points: svgPoints(r.polygon) }, cp); roomClips.set(r.id, `url(#room_${r.id})`);
+        // bright: a soft halo of the room's light just past its walls, then its floor lit, brightest in the middle (a radial gradient)
+        let halo = null, stops = null;
+        if (palette.washStyle === 'bright') {
+          if (!defs.querySelector('#roomHalo')) { const f = el('filter', { id: 'roomHalo', x: '-20%', y: '-20%', width: '140%', height: '140%' }, defs); el('feGaussianBlur', { stdDeviation: 220 }, f); }
+          halo = el('polygon', { points: svgPoints(r.polygon), fill: 'none', filter: 'url(#roomHalo)', 'pointer-events': 'none' }, gWash);
+          const ctr = r.polygon.reduce((a, p) => [a[0] + p[0] / r.polygon.length, a[1] + p[1] / r.polygon.length], [0, 0]), sc = toSvg(ctr);
+          const gr = el('radialGradient', { id: `wash_${r.id}`, gradientUnits: 'userSpaceOnUse', cx: sc[0], cy: sc[1], r: Math.max(...r.polygon.map(p => Math.hypot(p[0] - ctr[0], p[1] - ctr[1]))) }, defs);
+          stops = [0, 1].map(o => el('stop', { offset: o }, gr));
+        }
+        const w = el('polygon', { points: svgPoints(r.polygon), fill: 'none', 'pointer-events': 'none', 'data-wash': r.id }, gWash);
+        w.halo = halo; w.stops = stops;
+        washEls.set(r.id, w);
       }
-      el('polygon', { points: svgPoints(r.polygon), fill: r.floor === 'none' ? palette.floorNone : (!clean && r.floorMaterial && resolveSide({ material: r.floorMaterial }, materials)?.color) || (r.exterior ? palette.floorExterior : palette.floor), ...(r.exterior && (underlays.length || yard) ? { 'fill-opacity': 0.5 } : {}), ...(r.floor === 'none' ? { stroke: palette.floorNoneOutline, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' } : {}) }, gFloor);
+      const floor = el('polygon', { points: svgPoints(r.polygon), fill: r.floor === 'none' ? palette.floorNone : (!clean && r.floorMaterial && resolveSide({ material: r.floorMaterial }, materials)?.color) || (r.exterior ? palette.floorExterior : palette.floor), ...(r.exterior && (underlays.length || yard) ? { 'fill-opacity': 0.5 } : {}), ...(r.floor === 'none' ? { stroke: palette.floorNoneOutline, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' } : {}) }, gFloor);
+      if (clean && hooks.onRoomClick) { floor.style.cursor = 'pointer'; floor.addEventListener('click', ev => hooks.onRoomClick(r, ev)); }   // the room card (CL5)
       all.push(...r.polygon);
       // the name where the room is widest, sized to fit (two lines when that is bigger)
       const lay = roomNameLayout(r.polygon, r.name || r.id, { avoid: labelObstacles(level, geo) }), c = toSvg(lay.pos);
-      const t = el('text', { x: c[0], y: c[1], 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': lay.size, fill: palette.label, class: 'lbl' }, gFloor);
+      const t = el('text', { x: c[0], y: c[1], 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': lay.size, fill: palette.label, class: 'lbl', ...(clean ? { 'pointer-events': 'none' } : {}) }, gLabels || gFloor);
+      if (clean) labelEls.set(r.id, t);   // the clean plan: room names over the stairs
       lay.lines.forEach((line, k) => { el('tspan', { x: c[0], dy: k ? '1.25em' : `${-(lay.lines.length - 1) * 0.625}em` }, t).textContent = line; });
       el('title', {}, t).textContent = [r.floor === 'none' ? 'open to the level below' : '', r.floorOffset ? `floor ${r.floorOffset > 0 ? '+' : ''}${r.floorOffset} mm` : '', r.ceilingHeight ? `ceiling ${r.ceilingHeight} mm` : ''].filter(Boolean).join(' · ') || (r.name || r.id);
     }
@@ -387,18 +407,19 @@ export function createPlanView(svg, hooks = {}) {
       const c = geo.fixturePos(fx);
       if (!c) continue;
       if (isDevice(fx)) continue;                                   // cameras, access points, devices: drawn on their own layers (docs/plans/devices.md DV5)
-      if (clean && fx.kind === 'strip') fixRoom.set(fx.id, roomOf(level, c));   // a strip's place is its middle
+      if (clean && fx.kind === 'strip') fixRoom.set(fx.id, roomOf(level, c, sideRooms(geo, fx)));   // a strip's place is its middle
       if (fx.kind === 'strip') { drawStrip(fx, geo.fixtureLine(fx), fixtureLabel, defs, gFix, gLight, occ); continue; }
       const s = toSvg(c), g = el('g', { class: 'fix', transform: `translate(${s[0]} ${s[1]})` }, gFix);
       el('title', {}, g).textContent = fixtureLabel(fx);
-      if (clean && fx.kind === 'lamp') {                             // a dot with a halo when on (decision 322)
-        fixRoom.set(fx.id, roomOf(level, c));
-        fixHalo[fx.id] = el('circle', { r: 170, 'pointer-events': 'none' }, g);
-        el('circle', { r: 220, fill: 'transparent' }, g);             // the part to tap
-        fixEls[fx.id] = el('circle', { r: 75 }, g);
+      if (clean && fx.kind === 'lamp') {                             // the schematic lamp symbol: a circle with a cross, filled in its light when on (decision 322)
+        fixRoom.set(fx.id, roomOf(level, c, sideRooms(geo, fx)));
+        el('circle', { r: 300, fill: 'transparent' }, g);             // the part to tap
+        fixEls[fx.id] = el('circle', { r: LAMP_R }, g);
+        const d = LAMP_R * Math.SQRT1_2;
+        fixHalo[fx.id] = el('path', { d: `M ${-d} ${-d} L ${d} ${d} M ${-d} ${d} L ${d} ${-d}`, fill: 'none', 'stroke-linecap': 'round', 'pointer-events': 'none' }, g);
       } else fixEls[fx.id] = fx.kind === 'lamp' ? el('path', { d: BULB_PATH }, g) : el('rect', { x: -90, y: -90, width: 180, height: 180, rx: 30 }, g);
       g.addEventListener('click', ev => hooks.onFixtureClick?.(fx, ev));
-      if (fx.kind === 'lamp' && fx.radius) {
+      if (fx.kind === 'lamp' && fx.radius && !clean) {              // the clean plan has no glow: the room's wash says it is lit
         const gr = el('radialGradient', { id: 'g_' + fx.id, gradientUnits: 'userSpaceOnUse', cx: s[0], cy: s[1], r: fx.radius }, defs);
         lightEls[fx.id] = {
           stops: [0, 0.45, 1].map(o => el('stop', { offset: o }, gr)),
@@ -427,7 +448,7 @@ export function createPlanView(svg, hooks = {}) {
     el('polyline', { points: pts, fill: 'none', stroke: 'transparent', 'stroke-width': 300, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);   // the part to click
     fixEls[fx.id] = el('polyline', { points: pts, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }, g);
     g.addEventListener('click', ev => hooks.onFixtureClick?.(fx, ev));   // a tap toggles the strip, as a lamp's does
-    if (fx.radius) {
+    if (fx.radius && !clean) {
       const group = el('g', clean && roomClips.has(fixRoom.get(fx.id)) ? { 'clip-path': roomClips.get(fixRoom.get(fx.id)) } : {}, gLight), stops = [];
       stripSamples(line).forEach((c, i) => {
         const s = toSvg(c), gr = el('radialGradient', { id: `g_${fx.id}_${i}`, gradientUnits: 'userSpaceOnUse', cx: s[0], cy: s[1], r: fx.radius }, defs);
@@ -459,16 +480,29 @@ export function createPlanView(svg, hooks = {}) {
       le.stops.forEach((s, i) => { s.setAttribute('stop-color', col); s.setAttribute('stop-opacity', [0.9, 0.5, 0][i % 3] * a.brightness * (le.k ?? 1) * (palette.glowScale ?? 1)); });
     }
     if (clean) {
-      const h = fixHalo[id];
-      if (h) { h.setAttribute('fill', col); h.setAttribute('fill-opacity', a.available && a.on ? 0.25 + 0.2 * a.brightness : 0); }
-      if (sh.tagName === 'circle') sh.setAttribute('stroke-width', 22);
+      const lit = a.available && a.on, h = fixHalo[id];
+      if (sh.tagName === 'circle') {                                  // the lamp symbol: filled in its colour when on, a grey outline when off
+        sh.setAttribute('stroke', !a.available ? palette.fixtureUnavailable : lit ? col : palette.fixtureOffStroke);
+        sh.setAttribute('fill', lit ? col : palette.floor);
+        sh.setAttribute('stroke-width', 30);
+      }
+      if (h) { h.setAttribute('stroke', !a.available ? palette.fixtureUnavailable : lit ? palette.floor : palette.fixtureOffStroke); h.setAttribute('stroke-width', 30); }
+      if (sh.tagName === 'polyline') sh.setAttribute('stroke-width', 110);
       apps.set(id, a);
       const room = fixRoom.get(id), w = room && washEls.get(room);
       if (w) {                                                        // the room's wash follows its lamps (room-light.js)
         const wash = roomWash([...fixRoom].filter(([, rm]) => rm === room).map(([fid]) => apps.get(fid)).filter(Boolean));
-        w.setAttribute('fill', wash.rgb ? `rgb(${wash.rgb.join(',')})` : 'none');
-        w.setAttribute('fill-opacity', (palette.washAlpha ?? 0.25) * wash.strength);
+        // lifted toward white, so a warm lamp reads as light on the dark plan, not as a brown floor
+        const rgb = washColour(wash.rgb, palette.washLift ?? 0);
+        const k = (palette.washAlpha ?? 0.25) * (0.35 + 0.65 * wash.strength), c = rgb ? `rgb(${rgb.join(',')})` : 'none';
+        if (w.stops) {                                         // bright: the floor lit, a little brighter in the middle, and its halo
+          w.stops.forEach((st, i) => { st.setAttribute('stop-color', c); st.setAttribute('stop-opacity', k * [1, 0.78][i]); });
+          w.setAttribute('fill', rgb ? `url(#wash_${room})` : 'none');
+          w.halo.setAttribute('fill', c); w.halo.setAttribute('fill-opacity', rgb ? (palette.haloAlpha ?? 0.4) * k : 0);
+        } else { w.setAttribute('fill', c); w.setAttribute('fill-opacity', k); }
+        labelEls.get(room)?.setAttribute('fill', rgb && palette.washStyle === 'bright' ? palette.labelLit : palette.label);   // dark names on a bright floor
       }
+      hooks.onAppearance?.(id);                                       // an open room card follows
     }
   }
 
@@ -524,5 +558,9 @@ export function createPlanView(svg, hooks = {}) {
   /** Lets go of the window: a page that makes a new view for every drawing (the card) calls this for the old one, or each would stay alive on the resize listener. */
   const dispose = () => removeEventListener('resize', setVB);
 
-  return { render, setFixture, planPt, pxScale, overlay: () => overlay, fit, dispose };
+  /** The lamps (and LED strips) of a room on the drawn level, as the clean plan counts them (room-light.js). */
+  const lampsIn = roomId => (drawnLevel?.fixtures || []).filter(fx => fixRoom.get(fx.id) === roomId);
+  /** Another palette (the viewer's Clean choice); the caller renders again. */
+  const setPalette = p => { palette = p || DARK_PALETTE; clean = !!palette.clean; };
+  return { render, setFixture, planPt, pxScale, overlay: () => overlay, fit, dispose, lampsIn, setPalette, appearanceOf: id => apps.get(id) };
 }

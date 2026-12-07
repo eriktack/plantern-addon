@@ -15,7 +15,7 @@ export const DARK_PALETTE = Object.freeze({
   objectDefault: '#888888', missing: '#b00020',
   fixtureOff: '#4a505a', fixtureOffStroke: '#8b93a1', fixtureOn: '#ffffff', fixtureUnavailable: '#e5534b',
   glowBlend: 'screen',                                // a lamp's light is added to what is under it
-  clean: false, objectAlpha: 0.25, washAlpha: 0, glowScale: 1,   // the clean plan's switches (CLEAN_PALETTE), off here
+  clean: false, objectAlpha: 0.25, washStyle: 'none', washAlpha: 0, washLift: 0, haloAlpha: 0, labelLit: '#3a3226', glowScale: 1,   // the clean plan's switches (CLEAN_PALETTE), off here
   // the Devices layers (docs/plans/devices.md DV5): one colour per layer, the ink of the icons' marks
   deviceLayer: { cameras: '#ff8a5b', wifi: '#4fb3ff', zigbee: '#7ed957', bluetooth: '#a98bff', smoke: '#ff5d5d', climate: '#ffc94d', speakers: '#4dd6c4', other: '#b8bec8' },
   deviceInk: '#14161a',
@@ -43,7 +43,7 @@ export const LIGHT_PALETTE = Object.freeze({
   objectDefault: '#777777', missing: '#b00020',
   fixtureOff: '#c4c9d2', fixtureOffStroke: '#6b7280', fixtureOn: '#222222', fixtureUnavailable: '#d14a42',
   glowBlend: 'multiply',
-  clean: false, objectAlpha: 0.25, washAlpha: 0, glowScale: 1,   // the clean plan's switches (CLEAN_PALETTE), off here
+  clean: false, objectAlpha: 0.25, washStyle: 'none', washAlpha: 0, washLift: 0, haloAlpha: 0, labelLit: '#3a3226', glowScale: 1,   // the clean plan's switches (CLEAN_PALETTE), off here
   deviceLayer: { cameras: '#d4572a', wifi: '#1f7fcf', zigbee: '#3f9a2a', bluetooth: '#6f4fd6', smoke: '#d63030', climate: '#c99410', speakers: '#16a08f', other: '#6b7280' },
   deviceInk: '#ffffff',
   wifi: { good: '#1f9c3f', fair: '#c99410', weak: '#d0561c', alpha: 0.30 },
@@ -65,7 +65,7 @@ export const LIGHT_PALETTE = Object.freeze({
 export const CLEAN_PALETTE = Object.freeze({
   ...DARK_PALETTE,
   clean: true,
-  label: '#4d535e',
+  label: '#666c77',
   floor: '#16181c', floorExterior: '#131518', floorNone: '#0f1013', floorNoneOutline: '#3a3f47',
   opening: { window: '#4f86b3', door: '#8a7458', passage: '#3f444d' },
   wall: '#6b717c', wallRailing: '#4a4f58', wallVirtual: '#2c3037', wallGlass: '#4f86b3',
@@ -73,8 +73,8 @@ export const CLEAN_PALETTE = Object.freeze({
   objectDefault: '#8b93a1', objectAlpha: 0.32,
   fixtureOff: 'none', fixtureOffStroke: '#59606b', fixtureOn: '#ffffff', fixtureUnavailable: '#e5534b',
   upStep: 'none', upStepStroke: '#3f444d', upArrow: '#59606b', downStep: 'none',
-  washAlpha: 0.26,                                    // the wash of a fully lit room
-  glowScale: 0.6,                                     // the glow is calmer than on the dark plan
+  washStyle: 'bright', washAlpha: 0.84, washLift: 0.5, haloAlpha: 0.35, labelLit: '#3a3226',   // a lit room's floor: bright, its colour lifted toward white; names dark on it
+  glowScale: 0,                                       // no glow: the room's wash and the lamp symbols say what is lit (schematic)
 });
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -129,3 +129,4 @@ export function paletteFor(background, cardColour) {
   }
   return DARK_PALETTE;
 }
+
