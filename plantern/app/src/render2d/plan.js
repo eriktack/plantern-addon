@@ -23,6 +23,7 @@ import { headingFromBearing } from '../model/orientation.js';
 import { cameraCone, sectorOutline, panSpan, reachArea, wifiGrid, wifiStep } from '../geometry/coverage.js';
 import { parseColour } from './palette.js';
 import { roofPieces } from '../geometry/roof.js';
+import { roomAt as roomOf, roomWash } from '../ha/room-light.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const el = (t, a = {}, parent) => {
@@ -216,6 +217,9 @@ export function createPlanView(svg, hooks = {}) {
   const palette = hooks.palette || DARK_PALETTE;     // the colours of the plan (render2d/palette.js)
   const vb = { x: 0, y: 0, w: 1, h: 1 };
   let fixEls = {}, lightEls = {}, overlay = null, bounds = null;
+  // the clean plan (decision 322): a wash per lit room, glows kept in their room, lamp dots with a halo
+  const clean = !!palette.clean;
+  let washEls = new Map(), fixRoom = new Map(), apps = new Map(), fixHalo = {}, roomClips = new Map();
 
   const pxScale = () => vb.w / (svg.clientWidth || 1);
   function setVB() {
@@ -243,12 +247,12 @@ export function createPlanView(svg, hooks = {}) {
 
   function render({ level, geo, settings, fixtureLabel = fx => fx.id, materials = {}, baseUrl = '', assetStatus = () => 'unknown', assetColour = () => null, doorStates = null, underlays = [], devices = null, yard = null, yardView = false, roofs = [] }) {
     svg.replaceChildren();
-    fixEls = {}; lightEls = {};
+    fixEls = {}; lightEls = {}; washEls = new Map(); fixRoom = new Map(); apps = new Map(); fixHalo = {}; roomClips = new Map();
     const defs = el('defs', {}, svg), layer = id => el('g', { id }, svg);
-    drawUnderlays(layer('underlay'), level ? underlays : []);
+    drawUnderlays(layer('underlay'), level && !clean ? underlays : []);   // the clean plan has no photo under it: calm, for a wall display
     // the yard: at full strength in the Yard view, faint around the ground floor (docs/archive/2026-12-07-yard-plan.md Y3, Y5)
-    if (level && yard) { const gy = layer('yard'); if (!yardView) gy.setAttribute('opacity', '0.45'); drawYard(gy, yard, palette, materials, baseUrl, defs); }
-    const gFloor = layer('floor'), gLight = layer('light'), gCov = layer('coverage'), gObj = layer('objects'), gWall = layer('walls'), gRoof = layer('roofs'), gFix = layer('fixtures'), gDev = layer('devices');
+    if (level && yard && (!clean || yardView)) { const gy = layer('yard'); if (!yardView) gy.setAttribute('opacity', '0.45'); drawYard(gy, yard, palette, materials, baseUrl, defs); }
+    const gFloor = layer('floor'), gWash = clean ? layer('wash') : null, gLight = layer('light'), gCov = layer('coverage'), gObj = layer('objects'), gWall = layer('walls'), gRoof = layer('roofs'), gFix = layer('fixtures'), gDev = layer('devices');
     overlay = layer('overlay');
     const all = [];
     if (!level) {
@@ -258,7 +262,11 @@ export function createPlanView(svg, hooks = {}) {
 
     for (const r of level.rooms || []) {
       // no floor (open to the level below): darker, outline dashed
-      el('polygon', { points: svgPoints(r.polygon), fill: r.floor === 'none' ? palette.floorNone : (r.floorMaterial && resolveSide({ material: r.floorMaterial }, materials)?.color) || (r.exterior ? palette.floorExterior : palette.floor), ...(r.exterior && (underlays.length || yard) ? { 'fill-opacity': 0.5 } : {}), ...(r.floor === 'none' ? { stroke: palette.floorNoneOutline, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' } : {}) }, gFloor);
+      if (clean && r.polygon?.length >= 3) {                       // the room's wash (shown when a lamp in it is on) and the clip its glows stay in
+        washEls.set(r.id, el('polygon', { points: svgPoints(r.polygon), fill: 'none', 'pointer-events': 'none', 'data-wash': r.id }, gWash));
+        const cp = el('clipPath', { id: `room_${r.id}` }, defs); el('polygon', { points: svgPoints(r.polygon) }, cp); roomClips.set(r.id, `url(#room_${r.id})`);
+      }
+      el('polygon', { points: svgPoints(r.polygon), fill: r.floor === 'none' ? palette.floorNone : (!clean && r.floorMaterial && resolveSide({ material: r.floorMaterial }, materials)?.color) || (r.exterior ? palette.floorExterior : palette.floor), ...(r.exterior && (underlays.length || yard) ? { 'fill-opacity': 0.5 } : {}), ...(r.floor === 'none' ? { stroke: palette.floorNoneOutline, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' } : {}) }, gFloor);
       all.push(...r.polygon);
       // the name where the room is widest, sized to fit (two lines when that is bigger)
       const lay = roomNameLayout(r.polygon, r.name || r.id, { avoid: labelObstacles(level, geo) }), c = toSvg(lay.pos);
@@ -296,7 +304,7 @@ export function createPlanView(svg, hooks = {}) {
         if (cut === 'low' && w.kind === 'wall') el('polygon', { points: svgPoints(poly), fill, 'fill-opacity': 0.4, stroke: fill, 'stroke-width': 1.2, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }, gWall);
         else el('polygon', { points: svgPoints(poly), fill, stroke: fill, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }, gWall);
         // each side's own colour (or its material's, or a room's: roomSides) as a strip along that face
-        for (const lp of wallLookPieces(w, geo.frames.get(w.id), [poly], level.rooms)) {
+        if (!clean) for (const lp of wallLookPieces(w, geo.frames.get(w.id), [poly], level.rooms)) {
           const strips = sideStrips(lp.poly, w.thickness, 40, w, geo.frames.get(w.id));
           for (const side of ['left', 'right']) {
             const look = resolveSide(lp[side], materials);
@@ -328,11 +336,11 @@ export function createPlanView(svg, hooks = {}) {
     for (const s of level.solids || []) {
       // above the plan's cut height (a beam, a lintel): dashed, like a wall cabinet
       const above = (s.base ?? 0) >= settings.cutPlane;
-      const style = { fill: s.color || palette.solid, 'fill-opacity': above ? 0.35 : 1, stroke: palette.solidStroke, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', ...(above ? { 'stroke-dasharray': '6 4' } : {}) }, circle = solidCircle(s);
+      const style = { fill: (!clean && s.color) || palette.solid, 'fill-opacity': above ? 0.35 : 1, stroke: palette.solidStroke, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', ...(above ? { 'stroke-dasharray': '6 4' } : {}) }, circle = solidCircle(s);
       if (circle) { const [cx, cy] = toSvg(circle.center); el('circle', { cx, cy, r: circle.diameter / 2, ...style }, gObj); }   // a round pillar: the true circle
       else el('polygon', { points: svgPoints(s.polygon), ...style }, gObj);
       // painted per room: a strip along each stretch of face that room sees
-      if (s.sides) for (const st of solidStretches(s, level.rooms)) {
+      if (s.sides && !clean) for (const st of solidStretches(s, level.rooms)) {
         const look = resolveSide(s.sides[st.room], materials);
         if (look?.color) el('polygon', { points: svgPoints(paintStrip(st)), fill: look.color, 'pointer-events': 'none' }, gObj);
       }
@@ -342,14 +350,18 @@ export function createPlanView(svg, hooks = {}) {
       if (!fp) continue;
       if (o.blueprint === 'tree') {                                   // a tree or a bush: its crown as a circle, the trunk a dot (yard plan Y10)
         const c = fp.reduce((s, p) => [s[0] + p[0] / fp.length, s[1] + p[1] / fp.length], [0, 0]), [cx, cy] = toSvg(c);
-        const r = (o.params?.crownDiameter ?? o.size?.[0] ?? 4000) / 2, col = o.color || palette.yardSurface.forest;
-        const circle = el('circle', { cx, cy, r, fill: col, 'fill-opacity': 0.35, stroke: col, 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }, gObj);
+        const r = (o.params?.crownDiameter ?? o.size?.[0] ?? 4000) / 2, col = clean ? palette.objectDefault : o.color || palette.yardSurface.forest;
+        const circle = el('circle', { cx, cy, r, fill: clean ? 'none' : col, 'fill-opacity': 0.35, ...(clean ? { 'stroke-opacity': palette.objectAlpha } : {}), stroke: col, 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }, gObj);
         el('circle', { cx, cy, r: Math.max(80, (o.params?.trunkDiameter ?? 300) / 2), fill: palette.yardLine.hedge, 'pointer-events': 'none' }, gObj);
         el('title', {}, circle).textContent = `${o.name || 'Tree'}: ${(o.params?.height ?? o.size?.[2] ?? 0) / 1000} m high, crown ${r * 2 / 1000} m`;
         all.push(...fp);
         continue;
       }
       const above = geo.objectZ(o) >= settings.cutPlane;
+      if (clean) {                                                    // the clean plan: every piece a thin dim outline, one colour (decision 322)
+        el('polygon', { points: svgPoints(fp), fill: 'none', stroke: palette.objectDefault, 'stroke-opacity': palette.objectAlpha, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': above ? '4 4' : '' }, gObj);
+        continue;
+      }
       // an asset whose model is missing is drawn in red, dashed, so it is seen and fixed (decision 146)
       const missing = o.kind === 'asset' && ['missing', 'broken'].includes(assetStatus(assetKey(o)));
       // a model's footprint takes the colour of its main part (the largest), grey until it has loaded
@@ -375,16 +387,22 @@ export function createPlanView(svg, hooks = {}) {
       const c = geo.fixturePos(fx);
       if (!c) continue;
       if (isDevice(fx)) continue;                                   // cameras, access points, devices: drawn on their own layers (docs/plans/devices.md DV5)
+      if (clean && fx.kind === 'strip') fixRoom.set(fx.id, roomOf(level, c));   // a strip's place is its middle
       if (fx.kind === 'strip') { drawStrip(fx, geo.fixtureLine(fx), fixtureLabel, defs, gFix, gLight, occ); continue; }
       const s = toSvg(c), g = el('g', { class: 'fix', transform: `translate(${s[0]} ${s[1]})` }, gFix);
       el('title', {}, g).textContent = fixtureLabel(fx);
-      fixEls[fx.id] = fx.kind === 'lamp' ? el('path', { d: BULB_PATH }, g) : el('rect', { x: -90, y: -90, width: 180, height: 180, rx: 30 }, g);
+      if (clean && fx.kind === 'lamp') {                             // a dot with a halo when on (decision 322)
+        fixRoom.set(fx.id, roomOf(level, c));
+        fixHalo[fx.id] = el('circle', { r: 170, 'pointer-events': 'none' }, g);
+        el('circle', { r: 220, fill: 'transparent' }, g);             // the part to tap
+        fixEls[fx.id] = el('circle', { r: 75 }, g);
+      } else fixEls[fx.id] = fx.kind === 'lamp' ? el('path', { d: BULB_PATH }, g) : el('rect', { x: -90, y: -90, width: 180, height: 180, rx: 30 }, g);
       g.addEventListener('click', ev => hooks.onFixtureClick?.(fx, ev));
       if (fx.kind === 'lamp' && fx.radius) {
         const gr = el('radialGradient', { id: 'g_' + fx.id, gradientUnits: 'userSpaceOnUse', cx: s[0], cy: s[1], r: fx.radius }, defs);
         lightEls[fx.id] = {
           stops: [0, 0.45, 1].map(o => el('stop', { offset: o }, gr)),
-          path: el('polygon', { points: svgPoints(visibility(c, fx.radius, occ)), fill: `url(#g_${fx.id})`, style: `mix-blend-mode:${palette.glowBlend}` }, gLight),
+          path: el('polygon', { points: svgPoints(visibility(c, fx.radius, occ)), fill: `url(#g_${fx.id})`, style: `mix-blend-mode:${palette.glowBlend}`, ...(clean && roomClips.has(fixRoom.get(fx.id)) ? { 'clip-path': roomClips.get(fixRoom.get(fx.id)) } : {}) }, gLight),
         };
       }
       setFixture(fx.id, { available: false, on: false, brightness: 0, rgb: [255, 214, 170] });
@@ -409,7 +427,7 @@ export function createPlanView(svg, hooks = {}) {
     el('polyline', { points: pts, fill: 'none', stroke: 'transparent', 'stroke-width': 300, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);   // the part to click
     fixEls[fx.id] = el('polyline', { points: pts, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }, g);
     if (fx.radius) {
-      const group = el('g', {}, gLight), stops = [];
+      const group = el('g', clean && roomClips.has(fixRoom.get(fx.id)) ? { 'clip-path': roomClips.get(fixRoom.get(fx.id)) } : {}, gLight), stops = [];
       stripSamples(line).forEach((c, i) => {
         const s = toSvg(c), gr = el('radialGradient', { id: `g_${fx.id}_${i}`, gradientUnits: 'userSpaceOnUse', cx: s[0], cy: s[1], r: fx.radius }, defs);
         for (const o of [0, 0.45, 1]) stops.push(el('stop', { offset: o }, gr));
@@ -437,7 +455,19 @@ export function createPlanView(svg, hooks = {}) {
     const le = lightEls[id];
     if (le) {
       le.path.style.display = a.on ? '' : 'none';
-      le.stops.forEach((s, i) => { s.setAttribute('stop-color', col); s.setAttribute('stop-opacity', [0.9, 0.5, 0][i % 3] * a.brightness * (le.k ?? 1)); });
+      le.stops.forEach((s, i) => { s.setAttribute('stop-color', col); s.setAttribute('stop-opacity', [0.9, 0.5, 0][i % 3] * a.brightness * (le.k ?? 1) * (palette.glowScale ?? 1)); });
+    }
+    if (clean) {
+      const h = fixHalo[id];
+      if (h) { h.setAttribute('fill', col); h.setAttribute('fill-opacity', a.available && a.on ? 0.25 + 0.2 * a.brightness : 0); }
+      if (sh.tagName === 'circle') sh.setAttribute('stroke-width', 22);
+      apps.set(id, a);
+      const room = fixRoom.get(id), w = room && washEls.get(room);
+      if (w) {                                                        // the room's wash follows its lamps (room-light.js)
+        const wash = roomWash([...fixRoom].filter(([, rm]) => rm === room).map(([fid]) => apps.get(fid)).filter(Boolean));
+        w.setAttribute('fill', wash.rgb ? `rgb(${wash.rgb.join(',')})` : 'none');
+        w.setAttribute('fill-opacity', (palette.washAlpha ?? 0.25) * wash.strength);
+      }
     }
   }
 

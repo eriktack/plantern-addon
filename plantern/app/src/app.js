@@ -41,7 +41,7 @@ import { enhanceAll } from './select.js';
 import { createFloorSwitch, showFloorSwitch } from './floor-switch.js';
 import { placedUnderlays } from './model/underlays.js';
 import { normalizeLayers, setLayerStep, layersInModel } from './model/device-layers.js';
-import { DARK_PALETTE } from './render2d/palette.js';
+import { DARK_PALETTE, CLEAN_PALETTE } from './render2d/palette.js';
 import { wifiInputs } from './model/wifi.js';
 import { yardLevelId, yardName, roofsAbove as roofsAboveOf } from './model/yard.js';
 enhanceAll();
@@ -219,6 +219,7 @@ async function main() {
   // ---- view + tools ----
   let measure = null;
   const view = createPlanView($('plan'), {
+    ...(params.get('look') === 'clean' ? { palette: CLEAN_PALETTE } : {}),   // the clean plan for a wall display (docs/plans/clean-plan.md); the panel's choice is CL6
     onFixtureClick: fx => { if (!measure?.isActive()) toggleFixture(fx); },
     onDeviceClick: (fx, ev) => { if (!measure?.isActive()) openDevice(fx, ev); },
     onTap: e => measure?.tap(e),

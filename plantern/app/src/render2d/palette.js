@@ -15,6 +15,7 @@ export const DARK_PALETTE = Object.freeze({
   objectDefault: '#888888', missing: '#b00020',
   fixtureOff: '#4a505a', fixtureOffStroke: '#8b93a1', fixtureOn: '#ffffff', fixtureUnavailable: '#e5534b',
   glowBlend: 'screen',                                // a lamp's light is added to what is under it
+  clean: false, objectAlpha: 0.25, washAlpha: 0, glowScale: 1,   // the clean plan's switches (CLEAN_PALETTE), off here
   // the Devices layers (docs/plans/devices.md DV5): one colour per layer, the ink of the icons' marks
   deviceLayer: { cameras: '#ff8a5b', wifi: '#4fb3ff', zigbee: '#7ed957', bluetooth: '#a98bff', smoke: '#ff5d5d', climate: '#ffc94d', speakers: '#4dd6c4', other: '#b8bec8' },
   deviceInk: '#14161a',
@@ -42,6 +43,7 @@ export const LIGHT_PALETTE = Object.freeze({
   objectDefault: '#777777', missing: '#b00020',
   fixtureOff: '#c4c9d2', fixtureOffStroke: '#6b7280', fixtureOn: '#222222', fixtureUnavailable: '#d14a42',
   glowBlend: 'multiply',
+  clean: false, objectAlpha: 0.25, washAlpha: 0, glowScale: 1,   // the clean plan's switches (CLEAN_PALETTE), off here
   deviceLayer: { cameras: '#d4572a', wifi: '#1f7fcf', zigbee: '#3f9a2a', bluetooth: '#6f4fd6', smoke: '#d63030', climate: '#c99410', speakers: '#16a08f', other: '#6b7280' },
   deviceInk: '#ffffff',
   wifi: { good: '#1f9c3f', fair: '#c99410', weak: '#d0561c', alpha: 0.30 },
@@ -53,6 +55,26 @@ export const LIGHT_PALETTE = Object.freeze({
   roofEdge: '#4a4e55',
   wallGlass: '#5a9cc4',
   yardLine: { picket: '#9a958a', fence: '#8a6f3e', hedge: '#3f7a32', stonewall: '#77746c', retaining: '#5d5a52', edging: '#8d867a' },
+});
+
+/**
+ * The clean plan for a wall display (docs/plans/clean-plan.md, decision 322): a near-black floor, walls in one grey, dim
+ * furniture outlines, muted doors and windows; colour only where light is on. `clean: true` switches the drawing too
+ * (plan.js): no painted sides or materials, outlined furniture, a wash over each lit room, glows kept in their room, lamp dots.
+ */
+export const CLEAN_PALETTE = Object.freeze({
+  ...DARK_PALETTE,
+  clean: true,
+  label: '#4d535e',
+  floor: '#16181c', floorExterior: '#131518', floorNone: '#0f1013', floorNoneOutline: '#3a3f47',
+  opening: { window: '#4f86b3', door: '#8a7458', passage: '#3f444d' },
+  wall: '#6b717c', wallRailing: '#4a4f58', wallVirtual: '#2c3037', wallGlass: '#4f86b3',
+  solid: '#3a3f47', solidStroke: '#3a3f47',
+  objectDefault: '#8b93a1', objectAlpha: 0.32,
+  fixtureOff: 'none', fixtureOffStroke: '#59606b', fixtureOn: '#ffffff', fixtureUnavailable: '#e5534b',
+  upStep: 'none', upStepStroke: '#3f444d', upArrow: '#59606b', downStep: 'none',
+  washAlpha: 0.26,                                    // the wash of a fully lit room
+  glowScale: 0.6,                                     // the glow is calmer than on the dark plan
 });
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;

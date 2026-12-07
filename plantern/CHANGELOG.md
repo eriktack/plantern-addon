@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.56
+
+- First look at the clean 2D plan for a wall display: add ?look=clean to the viewer's address (lit rooms washed in their light, dim furniture outlines, grey walls).
+
 ## 0.8.55
 
 - Devices: click a device on the plan for its state and values (a camera shows its still image), offline devices are ringed red; the Editor links access points and sensors to more Home Assistant sensors (clients, battery, temperature, humidity).
