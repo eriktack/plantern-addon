@@ -54,12 +54,15 @@ const ROLE_MARK = { 'zigbee-coordinator': 'ZC', 'zigbee-router': 'Z', 'bt-proxy'
 const ICON_R = 150;                                     // mm: an icon's radius in the plan
 
 /**
- * The devices of a level whose layer is on: devices = { layers: { cameras: 'off' | 'icons' | 'coverage', … }, northAngle }.
+ * The devices of a level whose layer is on: devices = { layers: { cameras: 'off' | 'icons' | 'coverage', … }, northAngle,
+ * status?(fx) → 'online' | 'offline' | 'unknown' | 'unbound' (an offline device gets a red dashed ring, DV11), focus? (a device
+ * id: the others' coverage is dimmed, V5) }. A click on an icon calls onClick(fx, ev) (the popover, DV10).
  * Coverage (one layer at a time, device-layers.js) goes under the walls: a camera's cone cut by walls and its pan span
  * faintly, a Bluetooth proxy's reach. Icons go on top, each with its name on hover.
  */
-function drawDevices(level, geo, occ, devices, gCov, gDev, fixtureLabel, palette, occCamera = occ) {
+function drawDevices(level, geo, occ, devices, gCov, gDev, fixtureLabel, palette, occCamera = occ, onClick = null) {
   const L = devices.layers || {}, north = devices.northAngle ?? 0, headingOf = b => headingFromBearing(b, north);
+  const dim = fx => (devices.focus && devices.focus !== fx.id ? 0.25 : 1);   // V5: one device in focus, the others' coverage faint
   if (L.wifi === 'coverage' && devices.wifi) drawWifi(gCov, devices.wifi, palette);
   for (const fx of level.fixtures || []) {
     const id = layerOf(fx), step = id && L[id];
@@ -68,16 +71,23 @@ function drawDevices(level, geo, occ, devices, gCov, gDev, fixtureLabel, palette
     if (!c) continue;
     const colour = palette.deviceLayer[id], ink = palette.deviceInk;
     if (step === 'coverage') {
+      const k = dim(fx);
       if (fx.kind === 'camera' && Number.isFinite(fx.bearing)) {
         const R = fx.range ?? DEVICE_DEFAULTS.camera.range, fov = fx.fov ?? DEVICE_DEFAULTS.camera.fov;
-        if (Array.isArray(fx.pan)) { const sp = panSpan(fx.pan, headingOf); el('polygon', { points: svgPoints(sectorOutline(c, sp.from, sp.sweep, R)), fill: colour, 'fill-opacity': 0.05, stroke: colour, 'stroke-opacity': 0.5, 'stroke-dasharray': '120 90', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, gCov); }
-        el('polygon', { points: svgPoints(cameraCone(c, headingOf(fx.bearing), fov, R, occCamera)), fill: colour, 'fill-opacity': 0.22, stroke: colour, 'stroke-opacity': 0.8, 'stroke-width': 1.2, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none', 'data-cone': fx.id }, gCov);
+        if (Array.isArray(fx.pan)) { const sp = panSpan(fx.pan, headingOf); el('polygon', { points: svgPoints(sectorOutline(c, sp.from, sp.sweep, R)), fill: colour, 'fill-opacity': 0.05 * k, stroke: colour, 'stroke-opacity': 0.5 * k, 'stroke-dasharray': '120 90', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, gCov); }
+        el('polygon', { points: svgPoints(cameraCone(c, headingOf(fx.bearing), fov, R, occCamera)), fill: colour, 'fill-opacity': 0.22 * k, stroke: colour, 'stroke-opacity': 0.8 * k, 'stroke-width': 1.2, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none', 'data-cone': fx.id }, gCov);
       } else if (fx.kind === 'device' && fx.role === 'bt-proxy') {
-        el('polygon', { points: svgPoints(reachArea(c, fx.range ?? DEVICE_DEFAULTS.device.range, occ)), fill: colour, 'fill-opacity': 0.16, stroke: colour, 'stroke-opacity': 0.7, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, gCov);
+        el('polygon', { points: svgPoints(reachArea(c, fx.range ?? DEVICE_DEFAULTS.device.range, occ)), fill: colour, 'fill-opacity': 0.16 * k, stroke: colour, 'stroke-opacity': 0.7 * k, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, gCov);
       }
     }
     const [x, y] = toSvg(c), g = el('g', { class: 'device', 'data-device': fx.id, 'data-layer': id, transform: `translate(${x} ${y})` }, gDev);
     el('title', {}, g).textContent = fixtureLabel(fx);
+    if (onClick) { g.style.cursor = 'pointer'; g.addEventListener('click', ev => { ev.stopPropagation(); onClick(fx, ev); }); }
+    const st = devices.status?.(fx);
+    if (st === 'offline' || st === 'unknown') {                    // DV11: a device that is not there is ringed red (dashed when its state is unknown)
+      el('circle', { r: ICON_R * 1.45, fill: 'none', stroke: palette.fixtureUnavailable, 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke', ...(st === 'unknown' ? { 'stroke-dasharray': '4 3' } : {}), 'data-status': st }, g);
+    }
+    if (devices.focus === fx.id) el('circle', { r: ICON_R * 1.8, fill: 'none', stroke: colour, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'data-focus': '1' }, g);
     if (fx.kind === 'camera' && Number.isFinite(fx.bearing)) {
       const h = headingOf(fx.bearing) * Math.PI / 180, tip = toSvg([Math.cos(h) * ICON_R * 2.4, Math.sin(h) * ICON_R * 2.4]);
       el('line', { x1: 0, y1: 0, x2: tip[0], y2: tip[1], stroke: colour, 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke', 'stroke-linecap': 'round' }, g);
@@ -199,7 +209,7 @@ const STRIP_GLOW = 0.55;
 const PADLOCK_MM = 260;                 // width of a door's padlock in the plan
 /**
  * SVG plan renderer + pan/zoom. Reads only derived geometry (buildLevelGeometry), never computes its own.
- * hooks: { onFixtureClick(fx, ev), onTap(ev), onHover(ev), onView(), interactive, palette (render2d/palette.js; default dark) }
+ * hooks: { onFixtureClick(fx, ev), onDeviceClick(fx, ev) (a device's icon, DV10), onTap(ev), onHover(ev), onView(), interactive, palette (render2d/palette.js; default dark) }
  * interactive: false = no pan/zoom (and the page keeps its scroll), for a plan inside a dashboard card.
  */
 export function createPlanView(svg, hooks = {}) {
@@ -360,7 +370,7 @@ export function createPlanView(svg, hooks = {}) {
     }
     const occ = occluders(geo, { cutPlane: settings.cutPlane, doorStates });
     // a camera hangs above the doors: an open door's leaf (2D, no height) must not cut its view, as it does a lamp's light
-    if (devices) drawDevices(level, geo, occ, devices, gCov, gDev, fixtureLabel, palette, occluders(geo, { cutPlane: settings.cutPlane, doorStates, leaves: false }));
+    if (devices) drawDevices(level, geo, occ, devices, gCov, gDev, fixtureLabel, palette, occluders(geo, { cutPlane: settings.cutPlane, doorStates, leaves: false }), hooks.onDeviceClick || null);
     for (const fx of level.fixtures || []) {
       const c = geo.fixturePos(fx);
       if (!c) continue;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.55
+
+- Devices: click a device on the plan for its state and values (a camera shows its still image), offline devices are ringed red; the Editor links access points and sensors to more Home Assistant sensors (clients, battery, temperature, humidity).
+
 ## 0.8.54
 
 - The card's floor switch has the Yard view (2D and 3D, as in the viewer); yard: false in the card's YAML leaves it out, level: yard opens on it.

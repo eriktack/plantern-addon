@@ -1,3 +1,4 @@
+import { checkDeviceBinding, deviceEntities } from '../ha/device-info.js';
 import { resolveElevations, describeElevationFrom } from './elevation.js';
 import { checkLook } from '../ha/appearance.js';
 import { solveExtra, checkCheck } from './checks.js';
@@ -471,6 +472,7 @@ export function validateBindings(location, model) {
   const lit = new Set(model.levels.flatMap(l => (l.objects || []).filter(o => o.blueprint !== undefined || o.light !== undefined).map(o => o.id)));
   const isObject = new Set(model.levels.flatMap(l => (l.objects || []).map(o => o.id)));
   const openings = new Map(model.levels.flatMap(l => (l.openings || []).map(o => [o.id, o])));
+  const fixtures = new Map(model.levels.flatMap(l => (l.fixtures || []).map(f => [f.id, f])));
   for (const [id, b] of Object.entries(location.bindings || {})) {
     const op = openings.get(id);
     if (op && op.type !== 'door') out.push({ severity: 'error', id, msg: 'only a door can be bound to a Home Assistant sensor' });
@@ -481,6 +483,7 @@ export function validateBindings(location, model) {
     if (b.lock && !/^lock\.[a-z0-9_]+$/.test(b.lock)) out.push({ severity: 'warn', id, msg: `"${b.lock}" does not look like a Home Assistant lock (lock.front_door)` });
     if (b.entity && !/^[a-z_]+\.[a-z0-9_]+$/.test(b.entity)) out.push({ severity: 'warn', id, msg: `"${b.entity}" does not look like an HA entity id` });
     for (const m of checkLook(b.look)) out.push({ severity: 'error', id, msg: m });
+    out.push(...checkDeviceBinding(id, b, fixtures.get(id)));
   }
   return out;
 }
@@ -488,5 +491,5 @@ export function validateBindings(location, model) {
 /** After the first state load: bound entities that HA does not know. */
 export function validateEntities(location, ha) {
   return Object.entries(location.bindings || {})
-    .flatMap(([id, b]) => [b.entity, b.lock].filter(e => e && !ha.getState(e)).map(e => ({ severity: 'warn', id, msg: `entity ${e} not found in Home Assistant` })));
+    .flatMap(([id, b]) => [...new Set([b.entity, b.lock, ...deviceEntities(b)])].filter(e => e && !ha.getState(e)).map(e => ({ severity: 'warn', id, msg: `entity ${e} not found in Home Assistant` })));
 }

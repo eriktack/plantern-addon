@@ -2,7 +2,10 @@
 // entities fit a fixture (by kind and by how its name and room read against the entity's id and
 // friendly name), and the binding written into location.json → bindings.
 
-const DOMAINS = { lamp: ['light', 'switch'], strip: ['light', 'switch'], switch: ['switch', 'light', 'input_boolean'], door: ['binary_sensor', 'cover'], lock: ['lock'] };
+const DOMAINS = { lamp: ['light', 'switch'], strip: ['light', 'switch'], switch: ['switch', 'light', 'input_boolean'], door: ['binary_sensor', 'cover'], lock: ['lock'],
+  // devices (docs/plans/devices.md DV11, DV12): the device's own entity, and `sensor` for its extra values
+  camera: ['camera'], ap: ['device_tracker', 'binary_sensor', 'sensor'], device: ['binary_sensor', 'device_tracker', 'sensor'],
+  'device:smoke': ['binary_sensor'], 'device:speaker': ['media_player'], 'device:climate': ['sensor'], sensor: ['sensor'] };
 const words = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9åäöæø]+/).filter(w => w.length > 1);
 
 /**
@@ -10,7 +13,7 @@ const words = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-
  * names: words to match (the fixture's name, its room's name, the room's HA area). kind 'door' is a door opening: the sensors that say open or closed.
  */
 export function suggestEntities(states, { kind = 'lamp', names = [] } = {}) {
-  const domains = DOMAINS[kind] || DOMAINS.lamp, want = new Set(names.flatMap(words));
+  const domains = DOMAINS[kind] || (String(kind).startsWith('device:') ? DOMAINS.device : DOMAINS.lamp), want = new Set(names.flatMap(words));
   return (states || [])
     .filter(s => domains.includes(String(s.entity_id).split('.')[0]))
     .map(s => {
@@ -21,9 +24,11 @@ export function suggestEntities(states, { kind = 'lamp', names = [] } = {}) {
     .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
 }
 
-/** location.json with fixture `id` bound to { entity?, controls?, look?, lock? } (`lock`: a door's lock entity) (empty values remove them; no binding left removes it). */
-export function setBinding(location, id, { entity, controls, look, lock } = {}) {
+/** location.json with fixture `id` bound to { entity?, controls?, look?, lock?, extras? } (`lock`: a door's lock entity; `extras`: a device's other entities) (empty values remove them; no binding left removes it). */
+export function setBinding(location, id, { entity, controls, look, lock, extras } = {}) {
   const b = { ...(location.bindings?.[id] || {}) };
+  // a device's extra entities (clients, battery, temperature, humidity, media; src/ha/device-info.js): empty removes one
+  for (const [k, v] of Object.entries(extras || {})) { if (v) b[k] = v; else delete b[k]; }
   if (entity !== undefined) { if (entity) b.entity = entity; else delete b.entity; }
   if (lock !== undefined) { if (lock) b.lock = lock; else delete b.lock; }
   if (controls !== undefined) { if (controls?.length) b.controls = [...controls]; else delete b.controls; }

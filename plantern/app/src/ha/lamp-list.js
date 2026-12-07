@@ -1,6 +1,7 @@
 // The viewer's list of lamps (ui-consistency plan UX33): every Home Assistant entity the house is bound to, grouped by level
 // (highest first) and the room its first lamp stands in, each with a name a person reads (UX29). Pure: the page draws it.
 
+import { isDevice } from '../model/devices.js';
 import { fallbackName } from '../model/names.js';
 import { pointInPolygon, distToOutline } from '../geometry/polygon.js';
 
@@ -21,7 +22,7 @@ export function lampGroups(model, bindings, posOf = (lv, x) => x.pos ?? null, ob
   const levels = [...(model.levels || [])].sort((a, b) => (b.elevation ?? 0) - (a.elevation ?? 0));
   for (const lv of levels) for (const x of lv.fixtures || []) {
     const ent = bindings?.[x.id]?.entity;
-    if (!ent) continue;
+    if (!ent || isDevice(x)) continue;                             // a camera, access point or sensor is not a lamp (its popover is on the plan)
     const room = roomAt(lv, posOf(lv, x));
     const obj = x.derived && (lv.objects || []).find(o => o.id === x.id);       // a lit object: its own name
     const name = obj ? fallbackName(obj, 'object') : fallbackName(x, 'fixture', { roomName: room?.name || '' });
@@ -41,7 +42,8 @@ export function lampGroups(model, bindings, posOf = (lv, x) => x.pos ?? null, ob
   const groups = new Map();
   const add = (key, level, room, entity) => { if (!groups.has(key)) groups.set(key, { key, level, room, entities: [] }); groups.get(key).entities.push(entity); };
   for (const [id, e] of byEntity) add(`${e.level.id}/${e.room?.id ?? ''}`, e.level, e.room ?? null, { id, name: e.names.join(', ') });
-  for (const id of new Set(Object.values(bindings || {}).map(b => b.entity).filter(Boolean))) if (!byEntity.has(id)) add('other', null, null, { id, name: id });
+  const deviceIds = new Set(levels.flatMap(lv => (lv.fixtures || []).filter(isDevice).map(x => x.id)));
+  for (const id of new Set(Object.entries(bindings || {}).filter(([k]) => !deviceIds.has(k)).map(([, b]) => b.entity).filter(Boolean))) if (!byEntity.has(id)) add('other', null, null, { id, name: id });
   const order = new Map(levels.map((l, i) => [l.id, i]));
   const rank = g => (g.level ? order.get(g.level.id) : 1e9);
   return [...groups.values()].sort((a, b) => rank(a) - rank(b) || String(a.room?.name ?? '~').localeCompare(String(b.room?.name ?? '~')));

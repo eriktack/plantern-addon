@@ -2,6 +2,7 @@
 // and residuals; undo/redo; save. All logic lives in solve.js, src/edit/ (operations, reconcile, inspect, history), save.js and the modules
 // in editor/ (one per concern, ui-consistency plan UX34); this file starts the page.
 
+import { DEVICE_EXTRAS } from '../ha/device-info.js';
 import { yardLevelId } from '../model/yard.js';
 import { enhanceSegmented } from '../segmented.js';
 import { enhanceAll } from '../select.js';
@@ -311,6 +312,12 @@ async function init() {
   $('xEntity').addEventListener('input', () => showEntityPick(true));
   $('xEntity').addEventListener('focus', () => showEntityPick(true));
   $('xEntity').addEventListener('blur', () => showEntityPick(false));
+  for (const k of DEVICE_EXTRAS.filter(k => k !== 'media')) {     // a device's other entities (DV12)
+    const p = `xd${k}`;
+    $(`${p}Entity`).addEventListener('input', () => showEntityPick(true, p));
+    $(`${p}Entity`).addEventListener('focus', () => showEntityPick(true, p));
+    $(`${p}Entity`).addEventListener('blur', () => showEntityPick(false, p));
+  }
   $('oEntity').addEventListener('input', () => showEntityPick(true, 'o'));
   $('oEntity').addEventListener('focus', () => showEntityPick(true, 'o'));
   $('oEntity').addEventListener('blur', () => showEntityPick(false, 'o'));

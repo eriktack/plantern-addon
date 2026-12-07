@@ -9,6 +9,7 @@
 //   POST   /api/ha/connections/:name/rename { to, houses? } → { name, houses: [ids changed], failed: [{ id, error }] }
 //   GET    /api/ha/:name/states[?entities=a,b] → { status, states: [HA state objects] } (connects on first use)
 //   POST   /api/ha/:name/call               { domain, service, data?, target? } (only the domains the pages use)
+//   GET    /api/ha/:name/camera/:entity      a camera's still image, through HA's camera proxy (docs/plans/devices.md DV11)
 // Live: `ha` { connection, entity, state } and `ha-status` { connection, status } on /api/events.
 
 import path from 'node:path';
@@ -44,7 +45,7 @@ export function supervisorFromEnv(env = process.env, { options = {}, log } = {})
 }
 
 /** The connections and their bridges; emits 'state' { connection, entity, state } and 'status' { connection, status }. */
-export function createHaHub({ dataDir, WebSocketImpl = globalThis.WebSocket, testTimeout = 8000, supervisor = null, handshakeMs, log = () => {} } = {}) {
+export function createHaHub({ dataDir, WebSocketImpl = globalThis.WebSocket, fetchImpl = globalThis.fetch, testTimeout = 8000, supervisor = null, handshakeMs, log = () => {} } = {}) {
   const builtin = supervisor ? (supervisor.name || BUILTIN) : null;       // the built-in connection's name
   const hub = new EventEmitter(), bridges = new Map(), file = path.join(dataDir, 'ha.json');
   const read = async () => { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return { connections: {} }; throw e; } };
@@ -141,8 +142,42 @@ export function createHaHub({ dataDir, WebSocketImpl = globalThis.WebSocket, tes
       return { ok: false, error: redact(e.message, { t: { token } }) };
     } finally { b?.close(); }
   };
+  /**
+   * A camera's still image (DV11): HA's REST camera proxy, `GET <base>/api/camera_proxy/<entity>` with the connection's
+   * token, so the token never reaches a page. Resolves { type, body } (an image, at most 8 MB, within 10 s); throws with a
+   * status otherwise. Only camera.* entities.
+   */
+  hub.cameraImage = async (name, entity) => {
+    if (!/^camera\.[a-z0-9_]+$/.test(entity || '')) throw Object.assign(new Error('only camera.* entities'), { status: 400 });
+    let url, token;
+    if (supervisor && name === builtin) ({ url, token } = supervisor);
+    else { url = (await read()).connections?.[name]?.url; token = (await loadSecrets(dataDir))[key(name)]?.token; }
+    if (!url || !token) throw Object.assign(new Error(`no Home Assistant connection "${name}" with a token`), { status: 404 });
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+    try {
+      const r = await fetchImpl(`${restBase(url)}/api/camera_proxy/${entity}`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: ctl.signal });
+      if (!r.ok) throw Object.assign(new Error(`Home Assistant answered ${r.status} for ${entity}`), { status: r.status === 404 ? 404 : 502 });
+      const type = r.headers.get('content-type') || '';
+      if (!/^image\//.test(type)) throw Object.assign(new Error(`Home Assistant did not send an image for ${entity}`), { status: 502 });
+      const body = Buffer.from(await r.arrayBuffer());
+      if (body.length > 8 * 1024 * 1024) throw Object.assign(new Error('the image is larger than 8 MB'), { status: 502 });
+      return { type, body };
+    } catch (e) {
+      if (e.status) throw e;
+      throw Object.assign(new Error(ctl.signal.aborted ? `no image from Home Assistant within 10 s` : redact(e.message, { t: { token } })), { status: 502 });
+    } finally { clearTimeout(timer); }
+  };
   hub.close = () => { for (const name of [...bridges.keys()]) stop(name); };
   return hub;
+}
+
+/**
+ * The REST address of a connection's stored address: an http(s) address as it is; a ws(s) address with its
+ * /api/websocket (or the Supervisor's /websocket) taken off and http in place of ws.
+ */
+export function restBase(url) {
+  const u = String(url).replace(/\/+$/, '');
+  return /^wss?:/i.test(u) ? u.replace(/^ws/i, 'http').replace(/\/(api\/)?websocket$/i, '') : u;
 }
 
 /** Handle /api/ha/…; false when the path is not ours. helpers: { json, readJsonBody, writeGuard }. */
@@ -159,6 +194,13 @@ export async function haApi(hub, req, res, url, { json, readJsonBody, writeGuard
       if (m[2] === '/test' && req.method === 'POST') return json(res, 200, await hub.test(name, await readJsonBody(req))), true;
       if (!m[2] && req.method === 'PUT') { await hub.set(name, await readJsonBody(req)); return json(res, 200, { ok: true }), true; }
       if (!m[2] && req.method === 'DELETE') { await hub.remove(name); return json(res, 200, { ok: true }), true; }
+    }
+    const cam = /^\/api\/ha\/([^/]+)\/camera\/([^/]+)$/.exec(p);
+    if (cam && req.method === 'GET') {
+      const img = await hub.cameraImage(decodeURIComponent(cam[1]), decodeURIComponent(cam[2]));
+      res.writeHead(200, { 'Content-Type': img.type, 'Content-Length': img.body.length, 'Cache-Control': 'no-store' });
+      res.end(img.body);
+      return true;
     }
     const s = /^\/api\/ha\/([^/]+)\/(states|call)$/.exec(p);
     if (s) {

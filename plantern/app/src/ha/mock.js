@@ -8,7 +8,11 @@ function seed(entity_id) {
     supported_color_modes: ['color_temp', 'rgb'], color_mode: 'color_temp',
     brightness: 200, color_temp_kelvin: 2700, rgb_color: null,
   });
-  return { entity_id, state: domain === 'light' ? 'on' : domain === 'lock' ? 'locked' : 'off', attributes, last_changed: now, last_updated: now };
+  // devices (docs/plans/devices.md DV12): a camera is idle, a tracker at home, a sensor gives a number
+  if (domain === 'sensor') attributes.unit_of_measurement = /battery|humidity/.test(entity_id) ? '%' : /temp/.test(entity_id) ? '°C' : undefined;
+  if (attributes.unit_of_measurement === undefined) delete attributes.unit_of_measurement;
+  const state = { light: 'on', lock: 'locked', camera: 'idle', device_tracker: 'home', media_player: 'idle', sensor: /temp/.test(entity_id) ? '21.5' : /humidity/.test(entity_id) ? '42' : /battery/.test(entity_id) ? '90' : '7' }[domain] ?? 'off';
+  return { entity_id, state, attributes, last_changed: now, last_updated: now };
 }
 
 /**

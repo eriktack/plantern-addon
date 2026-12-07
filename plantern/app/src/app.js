@@ -1,3 +1,5 @@
+import { deviceInfo, deviceStatus, deviceEntities } from './ha/device-info.js';
+import { createDevicePopover } from './device-popover.js';
 import { loadLocalConfig } from './model/load.js';
 import { listHouses, openHouse, houseOptions } from './model/house.js';
 import { resolveSettings } from './model/settings.js';
@@ -218,6 +220,7 @@ async function main() {
   let measure = null;
   const view = createPlanView($('plan'), {
     onFixtureClick: fx => { if (!measure?.isActive()) toggleFixture(fx); },
+    onDeviceClick: (fx, ev) => { if (!measure?.isActive()) openDevice(fx, ev); },
     onTap: e => measure?.tap(e),
     onHover: e => measure?.hoverAt(e),
     onView: () => measure?.draw(),
@@ -264,9 +267,26 @@ async function main() {
   const wifiBand = () => (['2.4', '5'].includes(readPrefs().wifiBand) ? readPrefs().wifiBand : '2.4');
   let geosMemo = null, geosFor = null;
   const allGeos = () => { if (geosFor !== model) { geosMemo = buildModelGeometry(model); geosFor = model; } return geosMemo; };
+  // the popover of a device (DV10): its state and values; while it is open the device is in focus (V5: the others' coverage faint,
+  // one access point's Wi-Fi alone). A camera's still image comes through Plantern's server (DV11), never with the token in the page.
+  let devFocus = null;
+  const devStatus = fx => deviceStatus(fx, bindings[fx.id], id => ha.getState(id));
+  const devInfo = fx => deviceInfo(fx, bindings[fx.id], id => ha.getState(id));
+  const devPop = createDevicePopover(document.querySelector('main'), {
+    cameraUrl: e => (conn.type === 'server' ? `api/ha/${encodeURIComponent(connName)}/camera/${encodeURIComponent(e)}` : null),
+    cameraNote: 'The camera image comes through Plantern\'s server; this page reaches Home Assistant another way.',
+    onClose: () => { if (devFocus) { devFocus = null; drawPlan(); } },
+  });
+  function openDevice(fx, ev) {
+    devFocus = fx.id;
+    devPop.open(fx, devInfo(fx), ev);
+    drawPlan();
+  }
   const devicesShown = () => {
     const layers = devLayers();
-    return { layers, northAngle: northAngleOf(model), ...(layers.wifi === 'coverage' && level ? { wifi: wifiInputs(model, level.id, allGeos(), state().settings, wifiBand()) } : {}) };
+    let wifi = layers.wifi === 'coverage' && level ? wifiInputs(model, level.id, allGeos(), state().settings, wifiBand()) : null;
+    if (wifi && wifi.aps.some(a => a.id === devFocus)) wifi = { ...wifi, aps: wifi.aps.filter(a => a.id === devFocus) };   // one access point in focus: its own reach
+    return { layers, northAngle: northAngleOf(model), status: devStatus, focus: devFocus, ...(wifi ? { wifi } : {}) };
   };
   const LAYER_SWATCH = DARK_PALETTE.deviceLayer;
   function renderDeviceLayers() {
@@ -530,8 +550,17 @@ async function main() {
     for (const e of ents) affected.set(e, [...(affected.get(e) || []), fxId]);
   }
   const doorsChanged = coalesce(() => { if (level && doorsNow() !== drawnDoors) showLevel('door'); }, { quiet: 50, max: 300 });
+  // a device's state changed: its ring on the plan and its open popover follow (DV10, DV11)
+  const devIds = new Map();
+  for (const lv of model.levels) for (const fx of lv.fixtures || []) for (const e of deviceEntities(bindings[fx.id])) devIds.set(e, [...(devIds.get(e) || []), fx]);
+  const devicesChanged = coalesce(() => drawPlan(), { quiet: 100, max: 500 });
   ha.subscribe(id => {
     refreshRow(id);
+    if (devIds.has(id)) {
+      const open = devIds.get(id).find(f => f.id === devPop.openId());
+      if (open) devPop.update(devInfo(open));
+      if (Object.values(devLayers()).some(st => st !== 'off')) devicesChanged();
+    }
     // every level on show, not only the selected one: the 3D view can show the floors below and above too (stack setting)
     const fxs = level ? shownLevels().flatMap(s => s.level.fixtures || []) : [];
     for (const fxId of affected.get(id) || []) { const fx = fxs.find(f => f.id === fxId); if (fx) applyFixture(fx); }

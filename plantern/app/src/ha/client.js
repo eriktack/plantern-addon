@@ -1,3 +1,4 @@
+import { deviceEntities } from './device-info.js';
 import { MockHA } from './mock.js';
 import { WsHA } from './ws.js';
 import { HassHA } from './hass.js';
@@ -43,4 +44,4 @@ export function resolveConnection(location, localConfig, serverConnections = [])
 }
 
 /** Unique entity ids bound in a location. */
-export const boundEntities = location => [...new Set(Object.values(location.bindings || {}).flatMap(b => [b.entity, b.lock]).filter(Boolean))];
+export const boundEntities = location => [...new Set(Object.values(location.bindings || {}).flatMap(b => [b.entity, b.lock, ...deviceEntities(b)]).filter(Boolean))];

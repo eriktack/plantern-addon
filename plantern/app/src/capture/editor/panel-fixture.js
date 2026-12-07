@@ -23,6 +23,7 @@ import { fillCopyInto } from './copy.js';
 import { assetCache } from './panel-object.js';
 import { Ed } from './state.js';
 import { isDevice, fixtureNoun } from '../../model/devices.js';
+import { deviceExtraKeys, deviceSuggestKind } from '../../ha/device-info.js';
 import { deviceFormValues, deviceFields, deviceFormChanges } from '../device-form.js';
 
 
@@ -55,7 +56,7 @@ export function showFixture() {
   $('xTargetLink')?.addEventListener('click', e => { e.preventDefault(); afterLeave(() => enterEdit(lampObj ? 'object' : form, x.attach.object ?? x.attach.opening))(); });
   for (const [id, show] of [['xRadiusRow', x.kind !== 'switch'], ['xOffsetRow', !!w], ['xLenRow', (!!w && x.kind === 'strip') || form === 'object'], ['xVertRow', !!w && x.kind === 'strip'], ['xStartRow', form === 'object'], ['xInsetRow', form === 'object'], ['xFromRow', !!w], ['xSideRow', !!w], ['xInRow', !!w && x.kind === 'lamp'], ['xXRow', !x.attach || lampObj], ['xYRow', !x.attach || lampObj], ['xTargetRow', !!onObject || !!onOpening || form === 'object' || form === 'opening' || lampObj], ['xEdgeRow', form === 'object'], ['xAtRow', form === 'object' || form === 'opening']]) $(id).hidden = !show;
   $('xSideRow').hidden = !(w || form === 'opening');
-  if (isDevice(x)) { for (const id of ['xRadiusRow', 'xInRow']) $(id).hidden = true; $('xBindBox').hidden = true; } else $('xBindBox').hidden = false;   // a device's link to Home Assistant is DV11
+  if (isDevice(x)) for (const id of ['xRadiusRow', 'xInRow']) $(id).hidden = true;   // a device's own Home Assistant links: its entity and its other sensors (DV11, DV12)
   showDeviceFields(x, Ed.fixtureFormFor !== x);
   $('xXRow').querySelector('small').textContent = lampObj ? 'mm from the middle of the object, along its width' : 'mm, east';
   $('xYRow').querySelector('small').textContent = lampObj ? 'mm from the middle, out from its back' : 'mm, north';
@@ -136,21 +137,29 @@ async function showBinding(x) {
   const b = Ed.loc.bindings?.[x.id] || {}, lv = level();
   $('xEntity').value = b.entity || ''; $('xBindOut').textContent = '';
   $('xControlsRow').hidden = x.kind !== 'switch';
-  $('xLookRow').hidden = x.kind === 'switch';
+  $('xLookRow').hidden = x.kind === 'switch' || isDevice(x);
+  const extras = deviceExtraKeys(x);
+  $('xDevLinks').hidden = !extras.length;
+  for (const k of EXTRA_FIELDS) { $(`xd${k}Row`).hidden = !extras.includes(k); $(`xd${k}Entity`).value = b[k] || ''; entityChoices[`xd${k}`] = []; }
   const lk = b.look || {};
   $('xLookBri').value = lk.brightness ?? ''; $('xLookLm').value = lk.lumens ?? ''; $('xLookK').value = lk.kelvin ?? ''; $('xLookUseColor').checked = !!lk.color; $('xLookColor').value = lk.color || '#ffd6aa';
   const lamps = Ed.model.levels.flatMap(l => (l.fixtures || []).filter(f => f.kind !== 'switch').map(f => ({ f, l })));
   $('xControls').innerHTML = lamps.map(({ f, l }) => `<label class="inl"><input type="checkbox" value="${esc(f.id)}"${(b.controls || []).includes(f.id) ? ' checked' : ''}> ${esc(displayName(f))}${l.id !== lv.id ? ` <small>${esc(l.name || l.id)}</small>` : ''}</label>`).join('') || 'No lamps yet.';
-  const xHint = 'type a name or id, the best matches come first; picking one links it when you Apply';
+  const xHint = `${DEVICE_HINT[deviceSuggestKind(x)] ?? (isDevice(x) ? 'the device in Home Assistant (a connectivity sensor or tracker)' : 'the light or switch it is in Home Assistant')}; type a name or id, the best matches come first; picking one links it when you Apply`;
   $('xEntityNote').textContent = connHint(xHint);
   const states = await loadHaStates();
   if (fixture() !== x) return;
   $('xEntityNote').textContent = connHint(xHint);                   // now that the server has said which connection it is
   const room = (lv.rooms || []).find(r => (x.pos && pointInPolygon(x.pos, r.polygon)) || (x.attach && lv.walls.find(w => w.id === x.attach.wall)?.rooms?.includes(r.id)));
-  entityChoices.x = suggestEntities(states || [], { kind: x.kind, names: [x.name, room?.name, room && Ed.loc.areas?.[room.id]] });
+  const names = [x.name, room?.name, room && Ed.loc.areas?.[room.id]];
+  entityChoices.x = suggestEntities(states || [], { kind: isDevice(x) ? deviceSuggestKind(x) : x.kind, names });
   showEntityPick();
+  for (const k of extras) { entityChoices[`xd${k}`] = suggestEntities(states || [], { kind: 'sensor', names: [...names, k] }); showEntityPick(false, `xd${k}`); }
 }
 export const entityChoices = { x: [], o: [], ol: [], ob: [] };
+/** The extra entity fields of a device (room-editor.html: xd<key>Entity), DV12. */
+const EXTRA_FIELDS = ['clients', 'battery', 'temperature', 'humidity'];
+const DEVICE_HINT = { camera: 'its camera.* entity: online or offline on the plan, and its still image in the viewer', ap: 'the access point in Home Assistant (its tracker or connectivity sensor: offline is marked on the plan)', 'device:smoke': 'its smoke binary_sensor', 'device:speaker': 'its media_player', 'device:climate': 'optional: its main sensor (the values go below)' };
 /** The entity field of a lamp or switch (prefix x) or of a door (prefix o): what is chosen (friendly name, id, state), and while typing a list to pick from (name + id). */
 export function showEntityPick(open = false, p = 'x') {
   const input = $(`${p}Entity`), now = $(`${p}EntityNow`), pick = $(`${p}EntityPick`), choices = entityChoices[p];
@@ -215,6 +224,13 @@ export function doorBindingDraft(o, type) {
 function bindingDraft(x) {
   const entity = $('xEntity').value.trim(), controls = [...$('xControls').querySelectorAll('input:checked')].map(i => i.value);
   if (entity && !/^[a-z_]+\.[a-z0-9_]+$/.test(entity)) return { error: 'The Home Assistant entity looks like light.kitchen' };
+  if (isDevice(x)) {                                                // its entity and its other sensors; no look (DV11, DV12)
+    if (x.kind === 'camera' && entity && !entity.startsWith('camera.')) return { error: 'A camera is linked to a camera.* entity' };
+    const extras = Object.fromEntries(EXTRA_FIELDS.map(k => [k, deviceExtraKeys(x).includes(k) ? $(`xd${k}Entity`).value.trim() : '']));
+    const bad = Object.entries(extras).find(([, v]) => v && !/^[a-z_]+\.[a-z0-9_]+$/.test(v));
+    if (bad) return { error: `${bad[0]}: the Home Assistant sensor looks like sensor.hall_${bad[0]}` };
+    return { next: setBinding(Ed.loc, x.id, { entity, extras }) };
+  }
   const num = id => ($(id).value.trim() === '' ? undefined : Number($(id).value));
   const look = x.kind !== 'switch' ? { brightness: num('xLookBri'), lumens: num('xLookLm'), kelvin: $('xLookUseColor').checked ? undefined : num('xLookK'), color: $('xLookUseColor').checked ? $('xLookColor').value : undefined } : undefined;
   const bad = look ? checkLook(Object.fromEntries(Object.entries(look).filter(([, v]) => v !== undefined))) : [];

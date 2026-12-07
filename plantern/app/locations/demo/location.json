@@ -22,7 +22,12 @@
     "f_land_switch": { "controls": ["f_land_lamp","f_bath_lamp"] },
     "o_l_door": { "entity": "binary_sensor.entrance_door", "lock": "lock.entrance_door" },
     "o_bed_doors": { "entity": "binary_sensor.bedroom_doors" },
-    "ob_ceiling_light_1": { "entity": "light.kitchen" }
+    "ob_ceiling_light_1": { "entity": "light.kitchen" },
+    "f_camera_1": { "entity": "camera.demo_front" },
+    "f_ap_1": { "entity": "device_tracker.demo_ap_hall", "clients": "sensor.demo_ap_hall_clients" },
+    "f_device_4": { "entity": "binary_sensor.demo_smoke_kitchen", "battery": "sensor.demo_smoke_kitchen_battery" },
+    "f_device_5": { "temperature": "sensor.demo_living_temperature", "humidity": "sensor.demo_living_humidity" },
+    "f_device_6": { "entity": "media_player.demo_living" }
   },
   "settings": {
     "cutPlane": 1200,
