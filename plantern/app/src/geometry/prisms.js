@@ -188,7 +188,7 @@ export function levelPrisms(level, geo, materials = {}, options = {}) {
     P({ id: r.id, kind: 'ceiling', poly: r.polygon, z0: top, z1: top + CEILING, color: r.ceilingColor || DEFAULT_COLORS.ceiling, ...(options.ceilings ? {} : { opacity: 0.45 }) });
   }
 
-  // roofs over rooms (an outdoor room, a small building; docs/plans/yard.md Y9): sloped slabs, see-through unless every ceiling is drawn
+  // roofs over rooms (an outdoor room, a small building; docs/archive/2026-12-07-yard-plan.md Y9): sloped slabs, see-through unless every ceiling is drawn
   // the cover: a solid roof is opaque in a view from inside; white plastic lets some light through; glass is clear
   // where two rooms' roofs meet (a cross gable: a porch roof running into the main roof), each keeps only where it is the upper
   // surface: their pieces are planes, so that is a straight line (the valley) and each convex piece is cut along it

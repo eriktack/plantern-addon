@@ -1,4 +1,4 @@
-// The yard's ground from measured spot heights (docs/plans/yard.md Y11): a surface through `yard.ground` points (mm in plan,
+// The yard's ground from measured spot heights (docs/archive/2026-12-07-yard-plan.md Y11): a surface through `yard.ground` points (mm in plan,
 // heights in mm relative to the plan datum, the ground floor's finished floor = 0), with each retaining wall's step, and a
 // coloured mesh of it for the 3D view: the yard's areas (lawn, paving, gravel …) draped on it. Pure.
 //

@@ -4,6 +4,7 @@
 import { levelStack, STACK_MODES } from '../geometry/stack.js';
 import { SHADOW_LEVELS } from '../model/shadows.js';
 import { LIGHT_MODES, cleanLightMode, configPercent } from '../model/light.js';
+import { yardLevelId, yardName } from '../model/yard.js';
 
 export const STACK_CHOICES = STACK_MODES;
 
@@ -39,6 +40,9 @@ export function cardConfig(config) {
   // underlay: the house's photo or drawing under the plan (docs/plans/underlay.md UL7); off unless asked for
   const underlay = config.underlay === undefined || config.underlay === '' || config.underlay === null ? undefined : config.underlay === true || String(config.underlay).toLowerCase() === 'true' ? true : config.underlay === false || String(config.underlay).toLowerCase() === 'false' ? false : null;
   if (underlay === null) throw new Error(`underlay is true or false, not "${config.underlay}".`);
+  // yard: false leaves the Yard view out of the floor switch (docs/archive/2026-12-07-yard-plan.md Y12); it is there by default when the house has a yard
+  const yard = config.yard === undefined || config.yard === '' || config.yard === null ? undefined : config.yard === true || String(config.yard).toLowerCase() === 'true' ? true : config.yard === false || String(config.yard).toLowerCase() === 'false' ? false : null;
+  if (yard === null) throw new Error(`yard is true or false, not "${config.yard}".`);
   return {
     ...(shadows ? { shadows } : {}),
     ...(light && light !== 'default' ? { light } : {}),
@@ -53,6 +57,7 @@ export function cardConfig(config) {
     ...(config.title ? { title: String(config.title) } : {}),
     ...(height !== undefined ? { height } : {}),
     ...(underlay ? { underlay: true } : {}),
+    ...(yard === false ? { yard: false } : {}),
   };
 }
 
@@ -98,6 +103,24 @@ export function cardLevels(model, cfg) {
   return { levels, mode };
 }
 
+/** The id of the Yard entry in the card's floor switch (not a level id: level ids have no '@'). */
+export const YARD_ENTRY = '@yard';
+
+/**
+ * The floors of the card's switch: cardLevels(), plus the Yard view first (below the floors, as in the viewer) when the
+ * house has a yard with a boundary, the card picks among all floors (`select`) and `yard: false` is not set (Y12).
+ * The Yard entry is { id: YARD_ENTRY, name, yard: true, level }: `level` is the ground floor it is drawn on.
+ * `level: yard` in the config opens on it.
+ */
+export function cardPool(model, cfg) {
+  const { levels, mode } = cardLevels(model, cfg);
+  const ground = model?.yard?.boundary?.length >= 3 && mode === 'select' && cfg?.yard !== false ? levels.find(l => l.id === yardLevelId(model)) : null;
+  return { levels: ground ? [{ id: YARD_ENTRY, name: yardName(model), yard: true, level: ground }, ...levels] : levels, mode };
+}
+
+/** The level an entry of the switch draws: the ground floor for the Yard entry, else the level itself. */
+export const entryLevel = e => (e?.yard ? e.level : e) ?? null;
+
 /** The floor after `current` in a slideshow (the first again after the last). */
 export function nextLevel(levels, current) {
   if (!levels?.length) return null;
@@ -123,6 +146,7 @@ export function stepLevel(levels, current, dir) {
 export function cardStack(model, levels, choice, allowed) {
   const first = levels?.[0];
   if (!first) return [];
+  if (first.yard) return levelStack(model, first.level, 'all', false);   // the Yard view: the whole house from outside, every floor (as the viewer's)
   if (levels.length > 1) return levelStack(model, first, 'all', true).filter(st => levels.includes(st.level));
   const mode = choice || 'this', scope = allowed?.length ? allowed : null;   // no list: the building's floors, as before
   return levelStack(model, first, mode, mode !== 'this').filter(st => !scope || scope.includes(st.level));

@@ -118,10 +118,10 @@ function drawWifi(g, wifi, palette) {
 }
 
 /**
- * The yard (docs/plans/yard.md) under the floor of the ground level: its areas in order (later ones on top), each filled by its
+ * The yard (docs/archive/2026-12-07-yard-plan.md) under the floor of the ground level: its areas in order (later ones on top), each filled by its
  * surface, then its lines by kind; a retaining wall gets ticks on its low side. yard = model.yard.
  */
-/** Roofs over rooms (docs/plans/yard.md Y9): each piece's outline dashed, the ridge of a gable, the fall of a single slope as an arrow. */
+/** Roofs over rooms (docs/archive/2026-12-07-yard-plan.md Y9): each piece's outline dashed, the ridge of a gable, the fall of a single slope as an arrow. */
 function drawRoofs(level, g, palette) {
   for (const r of level.rooms || []) {
     const ps = roofPieces(r);
@@ -236,7 +236,7 @@ export function createPlanView(svg, hooks = {}) {
     fixEls = {}; lightEls = {};
     const defs = el('defs', {}, svg), layer = id => el('g', { id }, svg);
     drawUnderlays(layer('underlay'), level ? underlays : []);
-    // the yard: at full strength in the Yard view, faint around the ground floor (docs/plans/yard.md Y3, Y5)
+    // the yard: at full strength in the Yard view, faint around the ground floor (docs/archive/2026-12-07-yard-plan.md Y3, Y5)
     if (level && yard) { const gy = layer('yard'); if (!yardView) gy.setAttribute('opacity', '0.45'); drawYard(gy, yard, palette, materials, baseUrl, defs); }
     const gFloor = layer('floor'), gLight = layer('light'), gCov = layer('coverage'), gObj = layer('objects'), gWall = layer('walls'), gRoof = layer('roofs'), gFix = layer('fixtures'), gDev = layer('devices');
     overlay = layer('overlay');

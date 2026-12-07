@@ -224,7 +224,7 @@ export function deleteUnderlay(model, id) {
   return { model: next, report: { errors: [], issues: validate(next) } };
 }
 
-// ---- the yard (docs/plans/yard.md, src/model/yard.js): surfaces and lines around the buildings ----
+// ---- the yard (docs/archive/2026-12-07-yard-plan.md, src/model/yard.js): surfaces and lines around the buildings ----
 const yardUsed = model => new Set([...allIds(model), ...(model.anchors || []).map(a => a.id), ...(model.checks || []).map(c => c.id), ...(model.underlays || []).map(u => u.id), ...yardIds(model)]);
 const yardOf = model => ({ areas: [], lines: [], ...(model.yard || {}) });
 const withYard = (model, y) => { const next = { ...model, yard: y }; return { model: next, report: { errors: [], issues: validate(next) } }; };

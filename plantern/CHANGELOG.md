@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.54
+
+- The card's floor switch has the Yard view (2D and 3D, as in the viewer); yard: false in the card's YAML leaves it out, level: yard opens on it.
+
 ## 0.8.53
 
 - The house's walls meet its roof and stay under it; no chimney on a floor's own view (decision 321)

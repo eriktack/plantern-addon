@@ -1,4 +1,4 @@
-// The yard (docs/plans/yard.md, decision 294): the ground around the buildings. Pure.
+// The yard (docs/archive/2026-12-07-yard-plan.md, decision 294): the ground around the buildings. Pure.
 //   yard: { boundary?: [[x, y], …], elevation?: mm, areas: [{ id: "ya_…", name?, surface, polygon, color?, material?, planting?, flat? }],
 //           lines: [{ id: "yl_…", name?, kind, points, height?, thickness?, material?, high?: "left" | "right", drop? }] }
 // `material` names a material of the house's table or the design library (paving stones, wall blocks; decision 305).
@@ -90,4 +90,10 @@ export function newYardId(prefix, name, used) {
 export function yardLevelId(model) {
   const main = (model.levels || []).filter(l => !l.building);
   return (main.find(l => l.elevation === 0) || [...main].filter(l => l.elevation >= 0).sort((a, b) => a.elevation - b.elevation)[0] || main[0])?.id ?? null;
+}
+
+/** The roofs of the floors above `level` in its building: drawn over the plan in the Yard view (the house seen from above). */
+export function roofsAbove(model, level) {
+  if (!level) return [];
+  return (model.levels || []).filter(l => l.elevation > level.elevation && (l.building ?? null) === (level.building ?? null)).flatMap(l => (l.rooms || []).filter(r => r.roof));
 }

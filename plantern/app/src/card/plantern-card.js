@@ -12,9 +12,10 @@
 //   light: default | daylight | set   (optional, 3D: default (day/night) follows the sun at the house, daylight keeps it on, set holds the light at the low end of the range)
 //   light_min: 0-100, light_max: 0-100   (optional: the low end (night, or the set light) and the high end (full sun), in percent; empty = the house's night light, and 100)
 //   height: <px>              (optional, the least height: the card fills the space its dashboard gives it)
+//   yard: false               (optional: no Yard view in the floor switch; it is there when the house has a yard. level: yard opens on it)
 // Everything but the DOM lives in card-core.js, ../ha/fixture.js and the same geometry and plan modules the viewer uses.
 
-import { cardConfig, houseUrls, housesFromIndex, chooseCardLevel, cardLevels, nextLevel, stepLevel, cardStack, STACK_CHOICES, DEFAULT_INDEX } from './card-core.js';
+import { cardConfig, houseUrls, housesFromIndex, chooseCardLevel, cardPool, entryLevel, YARD_ENTRY, nextLevel, stepLevel, cardStack, STACK_CHOICES, DEFAULT_INDEX } from './card-core.js';
 import { paletteFor, backgroundColour } from '../render2d/palette.js';
 import { readPrefs, writePrefs } from '../model/prefs.js';
 import { shadowLevel, SHADOW_COUNT, SHADOW_LEVELS, SHADOW_LABEL } from '../model/shadows.js';
@@ -34,7 +35,7 @@ import { coalesce } from '../coalesce.js';
 import { createFloorSwitch, showFloorSwitch } from '../floor-switch.js';
 import { materialTable, setDesignLibrary, setLibraryTextureBase } from '../model/materials.js';
 import { placedUnderlays } from '../model/underlays.js';
-import { yardLevelId } from '../model/yard.js';
+import { yardLevelId, roofsAbove } from '../model/yard.js';
 import { houseOnly } from '../model/house-part.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -207,9 +208,9 @@ class PlanternCard extends HTMLElement {
     addLitLamps(model, geos, o => o.light);   // a lit object is a lamp (lit.js); the card has no server, so only the light its object stores
     const ha = new HassHA({ entities: boundEntities(loc) });
     const getState = id => ha.getState(id);
-    const { levels: pool, mode: levelMode } = cardLevels(model, cfg);   // select | single | together | cycle
+    const { levels: pool, mode: levelMode } = cardPool(model, cfg);     // select | single | together | cycle; with select, the Yard view first when the house has one (Y12)
     const keep = this._keep; this._keep = null;                     // a reload after a change: the same floor and view as before
-    let current = pool.find(l => l.id === keep?.level) || pool.find(l => l.id === cfg.level) || (levelMode === 'select' ? chooseCardLevel(model, cfg.level) : pool[0]) || null;
+    let current = pool.find(l => l.id === keep?.level) || pool.find(l => l.id === (cfg.level === 'yard' ? YARD_ENTRY : cfg.level)) || (levelMode === 'select' ? chooseCardLevel(model, cfg.level) : pool[0]) || null;
     const shown = () => levelMode === 'together' ? pool : current ? [current] : [];
     const levelName = l => l.name || l.id;
 
@@ -244,22 +245,28 @@ class PlanternCard extends HTMLElement {
     const stackChoice = () => (STACK_CHOICES.includes(readPrefs().stack) ? readPrefs().stack : undefined);
     const doorKey = () => doorKeyOf(model, bindings, getState);
     let drawnDoors = null;                                          // the door states the plans were drawn with
-    const refresh = () => shown().forEach(l => l.fixtures?.forEach(fx => {
-      const a = fixtureAppearance(bindings, getState, fx);
-      this._plans.find(p => p.level === l)?.view.setFixture(fx.id, a);
-      view3d?.setFixture(fx.id, a);
-    }));
+    const refresh = () => {
+      shown().forEach(e => entryLevel(e)?.fixtures?.forEach(fx => {
+        const a = fixtureAppearance(bindings, getState, fx);
+        this._plans.find(p => p.entry === e)?.view.setFixture(fx.id, a);
+        view3d?.setFixture(fx.id, a);
+      }));
+      // the Yard view's 3D shows every floor: their lamps are live too
+      if (view3d && shown()[0]?.yard) model.levels.forEach(l => l !== shown()[0].level && l.fixtures?.forEach(fx => view3d.setFixture(fx.id, fixtureAppearance(bindings, getState, fx))));
+    };
     const build3d = () => {
-      const list = shown();
+      const list = shown(), yardView = !!list[0]?.yard, first = entryLevel(list[0]);
       // several floors at once are pulled apart, so the lower ones are not hidden under the upper ones; the header's stack switch (CD4) chooses otherwise
-      const levels = cardStack(model, list, stackChoice(), pool);
-      view3d.build({ level: list[0], geo: list[0] && geos.get(list[0].id), levels: levels.map(st => ({ ...st, geo: geos.get(st.level.id) })), settings: resolveSettings(loc, list[0]), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), roofs: false,   // the card shows floors, not the yard: no roofs (decision 318)
-        shadows: SHADOW_COUNT[shadowLevel(resolveSettings(loc, list[0]).render3d, deviceKind(), cfg.shadows)] });   // with the build: the number of shadows is part of every shader
+      const levels = cardStack(model, list, stackChoice(), pool.filter(e => !e.yard));
+      // the Yard view sees the house from outside on its yard: closed, the roof on (decision 318); a floor's own view has no roofs
+      view3d.build({ level: first, geo: first && geos.get(first.id), levels: levels.map(st => ({ ...st, geo: geos.get(st.level.id) })), settings: resolveSettings(loc, first), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState),
+        roofs: yardView, ceilings: yardView, yard: yardView ? { ...model.yard, site: model.site, levelId: first.id } : null,
+        shadows: SHADOW_COUNT[shadowLevel(resolveSettings(loc, first).render3d, deviceKind(), cfg.shadows)] });   // with the build: the number of shadows is part of every shader
     };
 
     // the 3D light (decision 283): the card's mode and range, with the sun at the house; the sun moves, so it is worked out again
     // every 5 minutes while the card is on the page
-    const applyLight = () => view3d?.setLight(lightFor({ mode: this._cfg.light, min: this._cfg.light_min, max: this._cfg.light_max, sun: houseDaylight(model.site) }, resolveSettings(loc, shown()[0]).render3d));
+    const applyLight = () => view3d?.setLight(lightFor({ mode: this._cfg.light, min: this._cfg.light_min, max: this._cfg.light_max, sun: houseDaylight(model.site) }, resolveSettings(loc, entryLevel(shown()[0])).render3d));
     let lightTimer = null;
     this._startLight = () => { lightTimer ??= setInterval(applyLight, 5 * 60 * 1000); };
     this._stopLight = () => { clearInterval(lightTimer); lightTimer = null; };
@@ -273,18 +280,24 @@ class PlanternCard extends HTMLElement {
       this._plans = [];
       const list = shown();
       plansEl.style.gridTemplateColumns = list.length > 1 ? '' : '1fr';
-      for (const l of list.length ? list : [null]) {
+      for (const e of list.length ? list : [null]) {
+        const l = entryLevel(e);
         const block = document.createElement('div');
         block.className = 'pl';
-        block.innerHTML = `<svg></svg>${list.length > 1 ? `<span class="cap">${esc(levelName(l))}</span>` : ''}`;
+        block.innerHTML = `<svg></svg>${list.length > 1 ? `<span class="cap">${esc(levelName(e))}</span>` : ''}`;
         plansEl.append(block);
         const svg = block.querySelector('svg');
         const view = createPlanView(svg, { interactive: false, palette, ...hooks });   // the page keeps its scroll; only taps on lamps and switches act
         const underlays = cfg.underlay && l ? placedUnderlays(model, l.id, geos.get(l.id)).map(u => ({ ...u, href: baseUrl + u.file })) : [];   // the house's photo under the plan (underlay: true)
-        // the ground floor shows the house only, as in the viewer (decision 314); the card's Yard view is still to come (Y12)
-        const hv = l && model.yard?.boundary && l.id === yardLevelId(model) ? houseOnly(l, geos.get(l.id)) : l;
-        view.render({ level: hv, geo: hv && (hv === l ? geos.get(l.id) : buildLevelGeometry(hv)), settings: resolveSettings(loc, l), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), underlays, yard: null });
-        this._plans.push({ level: l, svg, view });
+        if (e?.yard) {
+          // the Yard view (Y12): the ground floor with everything on it, the yard at full strength, the roofs of the floors above, framed to the whole yard
+          view.render({ level: l, geo: geos.get(l.id), settings: resolveSettings(loc, l), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), underlays, yard: model.yard, yardView: true, roofs: roofsAbove(model, l) });
+        } else {
+          // the ground floor shows the house only, as in the viewer (decision 314)
+          const hv = l && model.yard?.boundary && l.id === yardLevelId(model) ? houseOnly(l, geos.get(l.id)) : l;
+          view.render({ level: hv, geo: hv && (hv === l ? geos.get(l.id) : buildLevelGeometry(hv)), settings: resolveSettings(loc, l), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), underlays, yard: null });
+        }
+        this._plans.push({ entry: e, level: l, svg, view });
         this._ro?.observe(svg);
       }
       if (view3d && with3d) build3d();
@@ -300,12 +313,13 @@ class PlanternCard extends HTMLElement {
     const stepFloor = dir => { current = stepLevel(pool, current, dir); drawPicker(); renderPlans(); restartCycle(); };
     const stage = root.querySelector('.stage');
     const floorSwitch = createFloorSwitch(stage, { onPick: id => { current = pool.find(l => l.id === id) || current; drawPicker(); renderPlans(); } });
-    const floorsOnShow = () => (this._mode === '3d' ? cardStack(model, shown(), stackChoice(), pool).length : shown().length);
+    const floorsOnShow = () => (this._mode === '3d' && !shown()[0]?.yard ? cardStack(model, shown(), stackChoice(), pool.filter(e => !e.yard)).length : shown().length);   // the Yard view is one choice, though 3D draws every floor
     const drawPicker = () => {
       const arrows = '<button class="arr" data-d="-1" aria-label="Previous floor">‹</button>', arrowsNext = '<button class="arr" data-d="1" aria-label="Next floor">›</button>';
       const onPlan = levelMode === 'select' && !!current && showFloorSwitch(pool.length, floorsOnShow());
       floorSwitch.set(pool, current?.id);
       floorSwitch.show(onPlan);
+      if (this._mode === '3d' && levelMode === 'select') root.querySelector('.stack').hidden = !!current?.yard;   // the Yard view always shows every floor
       if (levelMode === 'select' && pool.length > 1 && !onPlan && this._mode === '3d' && stackChoice() === 'below') {
         lv.hidden = false;
         lv.innerHTML = arrows + pool.map(l => `<button data-l="${esc(l.id)}"${l === current ? ' class="on"' : ''}>${esc(levelName(l))}</button>`).join('') + arrowsNext;
@@ -377,7 +391,7 @@ class PlanternCard extends HTMLElement {
       }
       this._mode = mode; mark(mode);
       plansEl.hidden = mode === '3d'; this._v3dEl.hidden = mode !== '3d';
-      stackEl.hidden = mode !== '3d' || levelMode === 'together' || levelMode === 'single'; markStack();   // one or several floors ticked: no choice of floors to stack
+      stackEl.hidden = mode !== '3d' || levelMode === 'together' || levelMode === 'single' || !!current?.yard; markStack();   // one or several floors ticked: no choice of floors to stack
       drawPicker();
       if (mode === '3d') view3d.render(); else requestAnimationFrame(() => this._plans.forEach(p => p.view.fit()));
     };

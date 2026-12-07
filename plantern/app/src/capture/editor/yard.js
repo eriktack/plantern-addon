@@ -1,4 +1,4 @@
-// Editor page: the yard (docs/plans/yard.md Y6, Y7; src/model/yard.js). The section lists the yard's areas and lines and draws
+// Editor page: the yard (docs/archive/2026-12-07-yard-plan.md Y6, Y7; src/model/yard.js). The section lists the yard's areas and lines and draws
 // new ones: pick a surface (or a kind of line), click the corners on the plan (they snap to the level's points; Alt: a free
 // point), Enter or a double-click finishes, Backspace takes the last point back, Esc cancels. The yard's outline is drawn the
 // same way. Redraw replaces an area's or a line's points. Everything is one undo step each; Save stores it.

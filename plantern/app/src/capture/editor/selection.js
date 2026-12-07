@@ -128,7 +128,7 @@ export function loadFormForSelection() {
 export function selectSolid(id) { Ed.shape = 'solid'; Ed.roomId = id; Ed.wallId = null; Ed.openingId = null; Ed.fixtureId = null; Ed.stairsId = null; Ed.objectId = null; Ed.draft = null; loadFormForSelection(); refresh(); }
 export function selectRoom(id) { Ed.shape = 'room'; Ed.roomId = id; Ed.wallId = null; Ed.openingId = null; Ed.fixtureId = null; Ed.stairsId = null; Ed.draft = null; loadFormForSelection(); refresh(); }
 
-/** The room form's roof fields (docs/plans/yard.md Y9) from a room; the fields that do not apply to the shape are hidden. */
+/** The room form's roof fields (docs/archive/2026-12-07-yard-plan.md Y9) from a room; the fields that do not apply to the shape are hidden. */
 export function loadRoofFields(r) {
   const f = r?.roof || {}, n = (r?.polygon || Ed.solved?.polygon || []).length;
   $('rRoof').value = f.shape ?? ''; $('rEaves').value = f.eaves ?? ''; $('rSlope').value = f.slope ?? ''; $('rOver').value = f.overhang ?? '';

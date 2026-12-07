@@ -41,7 +41,7 @@ import { placedUnderlays } from './model/underlays.js';
 import { normalizeLayers, setLayerStep, layersInModel } from './model/device-layers.js';
 import { DARK_PALETTE } from './render2d/palette.js';
 import { wifiInputs } from './model/wifi.js';
-import { yardLevelId, yardName } from './model/yard.js';
+import { yardLevelId, yardName, roofsAbove as roofsAboveOf } from './model/yard.js';
 enhanceAll();
 
 const params = new URLSearchParams(location.search);
@@ -126,7 +126,7 @@ async function main() {
   showIssues();
 
   // ---- level ----
-  // the Yard view (docs/plans/yard.md Y3): not a level, the ground floor framed to the whole yard with the yard at full strength
+  // the Yard view (docs/archive/2026-12-07-yard-plan.md Y3): not a level, the ground floor framed to the whole yard with the yard at full strength
   const YARD = '@yard', hasYard = () => model.yard?.boundary?.length >= 3;
   let yardView = params.get('level') === 'yard' && hasYard();
   let level = model.levels.find(l => l.id === (yardView ? yardLevelId(model) : chooseLevel(model, locId, params.get('level')))) || null;
@@ -193,9 +193,9 @@ async function main() {
   // the Yard view: the whole house from outside (every floor, the roof) on the yard
   const shownLevels = () => levelStack(model, level, yardView ? 'all' : stackMode, yardView ? false : exploded).map(s => ({ ...s, ...viewOf(s.level) }));
   // the roofs of the floors above, drawn over the plan in the Yard view (the house seen from above)
-  const roofsAbove = () => model.levels.filter(l => level && l.elevation > level.elevation && (l.building ?? null) === (level.building ?? null)).flatMap(l => (l.rooms || []).filter(r => r.roof));
+  const roofsAbove = () => roofsAboveOf(model, level);
   const refreshFixtures = () => shownLevels().forEach(s => s.level.fixtures?.forEach(applyFixture));
-  // the yard's ground under the ground floor, with the Yard switch (docs/plans/yard.md Y11)
+  // the yard's ground under the ground floor, with the Yard switch (docs/archive/2026-12-07-yard-plan.md Y11)
   const yard3d = () => (yardView && model.yard?.boundary?.length >= 3 ? { ...model.yard, site: model.site, levelId: yardLevelId(model) } : null);
   // how many lamps cast shadows goes in with the build: it is part of every shader, so it is not changed after the first frame
   const shadowCount = () => { const dev = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'mobile' : 'desktop'; return SHADOW_COUNT[shadowLevel(state().settings?.render3d, dev, readPrefs().shadows?.[dev])]; };
@@ -252,7 +252,7 @@ async function main() {
     const b = bindings[fx.id];
     return `${fx.name ? `${fx.name} (${fx.id})` : fx.id} → ${b?.entity || (b?.controls ? 'controls ' + b.controls.join(', ') : 'unbound')}`;
   };
-  // the yard (docs/plans/yard.md): on the ground floor, unless this browser switched it off
+  // the yard (docs/archive/2026-12-07-yard-plan.md): drawn in the Yard view only
   const yardShown = () => (yardView && model.yard && level && level.id === yardLevelId(model) ? model.yard : null);
   function updateYardRow() {
     $('yardRow').hidden = true;                                   // the yard has its own view now (decision 314): no switch on the ground floor

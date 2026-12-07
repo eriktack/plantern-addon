@@ -1,4 +1,4 @@
-// Roofs over rooms (docs/plans/yard.md Y9): the roof of an outdoor room in the yard (a pergola, a spa deck, a carport) or of a
+// Roofs over rooms (docs/archive/2026-12-07-yard-plan.md Y9): the roof of an outdoor room in the yard (a pergola, a spa deck, a carport) or of a
 // small building standing alone (a sauna, a greenhouse). Pure.
 //   room.roof = { shape: "flat" | "single" | "gable", eaves?: mm above the room's floor (default 2200), slope?: degrees
 //                 (default 15 single, 25 gable), ridge?: "long" | "short" (gable: along the room's longer or shorter side),

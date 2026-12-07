@@ -315,7 +315,7 @@ export function createView3d(container, hooks = {}) {
     return m;
   }
 
-  // ---- the yard's ground (docs/plans/yard.md Y11; src/terrain/ground.js) ----
+  // ---- the yard's ground (docs/archive/2026-12-07-yard-plan.md Y11; src/terrain/ground.js) ----
   const GROUND = { grass: '#5f8a45', gravel: '#a69d8c', asphalt: '#26272a', paving: '#9c8775', deck: '#8a6a45', bed: '#5a4632', rock: '#8a8a85', forest: '#3a6a3a', water: '#4d7fae', other: '#7a8088' };
   const LINE_LOOK = { picket: { t: 22, h: 900, color: '#ece8de' }, retaining: { t: 250, color: '#8d877b' }, stonewall: { t: 400, h: 600, color: '#8d877b' }, fence: { t: 40, h: 1000, color: '#8a6f4a' }, hedge: { t: 600, h: 1200, color: '#3f6f32' } };
   /** The ground mesh under the yard's level, its areas coloured on it, and the walls, fences and hedges standing on it. */

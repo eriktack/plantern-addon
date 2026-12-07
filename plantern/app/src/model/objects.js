@@ -20,7 +20,7 @@ import { resolveParams, appliesTo } from '../../object-designs/lib/params.js';
 import { materialOptions, materialAllowed } from '../blueprints/options.js';
 
 export const OBJECT_KINDS = ['box', 'asset'];
-// library models that stand out in the yard (docs/plans/yard.md): no room around them, no ceiling over them
+// library models that stand out in the yard (docs/archive/2026-12-07-yard-plan.md): no room around them, no ceiling over them
 export const YARD_BLUEPRINTS = new Set(['tree', 'raised-bed']);
 export const OBJECT_DEFAULTS = Object.freeze({
   free: { size: [800, 800, 800], z: 0 },
@@ -134,7 +134,7 @@ export function checkObject(o, level, blueprints) {
     }
   } else if (o.pos) {
     if (!(Array.isArray(o.pos) && o.pos.length === 2 && o.pos.every(Number.isFinite))) errors.push('pos must be [x, y]');
-    // a tree stands in the yard, outside the rooms (docs/plans/yard.md Y10)
+    // a tree stands in the yard, outside the rooms (docs/archive/2026-12-07-yard-plan.md Y10)
     else if (!YARD_BLUEPRINTS.has(o.blueprint) && !(level.rooms || []).some(r => r.polygon?.length >= 3 && pointInPolygon(o.pos, r.polygon))) warnings.push('is not inside any room');
     if (o.rotationDeg !== undefined && !Number.isFinite(o.rotationDeg)) errors.push('rotationDeg must be a number');
   }

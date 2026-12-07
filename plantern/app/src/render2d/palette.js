@@ -19,7 +19,7 @@ export const DARK_PALETTE = Object.freeze({
   deviceLayer: { cameras: '#ff8a5b', wifi: '#4fb3ff', zigbee: '#7ed957', bluetooth: '#a98bff', smoke: '#ff5d5d', climate: '#ffc94d', speakers: '#4dd6c4', other: '#b8bec8' },
   deviceInk: '#14161a',
   wifi: { good: '#3fbf5f', fair: '#e8c33a', weak: '#e8713a', alpha: 0.32 },   // the Wi-Fi estimate's bands (DV7)
-  // the yard (docs/plans/yard.md): a fill per surface, a colour per kind of line
+  // the yard (docs/archive/2026-12-07-yard-plan.md): a fill per surface, a colour per kind of line
   yardPlant: '#6f9e4f',
   yardSurface: { grass: '#4f7a3a', gravel: '#9c9283', asphalt: '#232427', paving: '#8a6f5c', deck: '#8a6a45', bed: '#5a4632', rock: '#7d7d78', forest: '#2f5a2f', water: '#3d6f9e', other: '#6d7480' },
   yardAlpha: 0.55,
