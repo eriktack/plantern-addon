@@ -72,13 +72,14 @@ function drawDevices(level, geo, occ, devices, gCov, gDev, fixtureLabel, palette
     if (!c) continue;
     const colour = palette.deviceLayer[id], ink = palette.deviceInk;
     if (step === 'coverage') {
-      const k = dim(fx);
+      // the clean plan (decision 322) keeps coverage quiet: a dotted outline over a very faint fill
+      const k = dim(fx), q = palette.clean ? { fill: 0.25, dash: { 'stroke-dasharray': '2 5', 'stroke-linecap': 'round' }, width: 1.5 } : { fill: 1, dash: {}, width: 1.2 };
       if (fx.kind === 'camera' && Number.isFinite(fx.bearing)) {
         const R = fx.range ?? DEVICE_DEFAULTS.camera.range, fov = fx.fov ?? DEVICE_DEFAULTS.camera.fov;
-        if (Array.isArray(fx.pan)) { const sp = panSpan(fx.pan, headingOf); el('polygon', { points: svgPoints(sectorOutline(c, sp.from, sp.sweep, R)), fill: colour, 'fill-opacity': 0.05 * k, stroke: colour, 'stroke-opacity': 0.5 * k, 'stroke-dasharray': '120 90', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, gCov); }
-        el('polygon', { points: svgPoints(cameraCone(c, headingOf(fx.bearing), fov, R, occCamera)), fill: colour, 'fill-opacity': 0.22 * k, stroke: colour, 'stroke-opacity': 0.8 * k, 'stroke-width': 1.2, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none', 'data-cone': fx.id }, gCov);
+        if (Array.isArray(fx.pan)) { const sp = panSpan(fx.pan, headingOf); el('polygon', { points: svgPoints(sectorOutline(c, sp.from, sp.sweep, R)), fill: colour, 'fill-opacity': 0.05 * k * q.fill, stroke: colour, 'stroke-opacity': (palette.clean ? 0.3 : 0.5) * k, 'stroke-dasharray': '120 90', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, gCov); }
+        el('polygon', { points: svgPoints(cameraCone(c, headingOf(fx.bearing), fov, R, occCamera)), fill: colour, 'fill-opacity': 0.22 * k * q.fill, stroke: colour, 'stroke-opacity': 0.8 * k, 'stroke-width': q.width, ...q.dash, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none', 'data-cone': fx.id }, gCov);
       } else if (fx.kind === 'device' && fx.role === 'bt-proxy') {
-        el('polygon', { points: svgPoints(reachArea(c, fx.range ?? DEVICE_DEFAULTS.device.range, occ)), fill: colour, 'fill-opacity': 0.16 * k, stroke: colour, 'stroke-opacity': 0.7 * k, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, gCov);
+        el('polygon', { points: svgPoints(reachArea(c, fx.range ?? DEVICE_DEFAULTS.device.range, occ)), fill: colour, 'fill-opacity': 0.16 * k * q.fill, stroke: colour, 'stroke-opacity': 0.7 * k, 'stroke-width': q.width, ...q.dash, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, gCov);
       }
     }
     const [x, y] = toSvg(c), g = el('g', { class: 'device', 'data-device': fx.id, 'data-layer': id, transform: `translate(${x} ${y})` }, gDev);
@@ -399,7 +400,7 @@ export function createPlanView(svg, hooks = {}) {
       }
     }
 
-    drawRoofs(level, gRoof, palette);
+    if (!clean || yardView) drawRoofs(level, gRoof, palette);   // the clean plan draws no roof outlines on a floor's own view; the Yard view keeps its roofs
     // the Yard view: the roofs of the floors above, filled, so the house is seen from above (decision 314)
     for (const r of roofs) for (const pc of roofPieces(r)) {
       el('polygon', { points: svgPoints(pc.poly), fill: palette.roofFill, 'fill-opacity': r.roof.cover === 'translucent' || r.roof.cover === 'glass' ? 0.45 : 0.95, stroke: palette.roofEdge, 'stroke-width': 1.2, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round', 'pointer-events': 'none' }, gRoof);

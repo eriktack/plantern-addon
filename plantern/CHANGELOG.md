@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.63
+
+- Clean plan: quieter camera coverage (dotted outline, faint fill), no roof outlines
+
 ## 0.8.62
 
 - Clean plan: lamps drawn as lightbulbs, as in the bird's-eye view
