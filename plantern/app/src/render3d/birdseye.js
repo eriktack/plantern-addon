@@ -40,3 +40,15 @@ export function birdCamera(box, angleDeg, { fov = 40, aspect = 1, margin = 1.08 
   for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
   return { position: at(hi), target, axes };
 }
+
+/** What a finger hits on an icon, in CSS pixels, however small it is drawn. */
+export const ICON_HIT = 44;
+
+/**
+ * How big a lamp, strip or switch icon is drawn (CSS pixels) in a view w × h pixels: 6 % of its shorter side, from 26 to 40,
+ * so a phone gets small icons and a wall display or desktop larger ones; a switch three quarters of that.
+ */
+export function iconSize(w, h, kind = 'lamp') {
+  const px = Math.min(40, Math.max(26, Math.min(w, h) * 0.06));
+  return Math.round(kind === 'switch' ? px * 0.75 : px);
+}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.61
+
+- Bird's-eye: icons sized to the screen (smaller on a phone, still easy to tap), lamps drawn as lightbulbs
+
 ## 0.8.60
 
 - Bird's-eye: straight down by default; big finger-sized lamp, strip and switch icons

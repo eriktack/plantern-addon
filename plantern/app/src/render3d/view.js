@@ -18,7 +18,7 @@ import { DEFAULT_NIGHT_LIGHT } from '../model/night.js';
 import { assetPlacement } from '../model/assets.js';
 import { textureUrl, resolveSide } from '../model/materials.js';
 import { isDevice } from '../model/devices.js';
-import { birdCamera, clampAngle } from './birdseye.js';
+import { birdCamera, clampAngle, iconSize, ICON_HIT } from './birdseye.js';
 import { roomAt, roomWash, washColour } from '../ha/room-light.js';
 
 // The clean look in 3D (the bird's-eye view on a wall display, decision 323): one grey for walls, a dark floor, see-through
@@ -890,31 +890,54 @@ export function createView3d(container, hooks = {}) {
     if (rgb) { m.material.color.set(`rgb(${rgb.join(',')})`); m.material.opacity = CLEAN_WASH * (0.35 + 0.65 * w.strength); }
   }
 
-  // ---- the bird's-eye view's icons (decision 323): every lamp, LED strip and switch as a big symbol, always on top and the same size on
-  // screen however far the view is zoomed, so a finger can hit it on a wall display. A lamp is the clean plan's circle with a cross,
-  // filled in its light when on; a strip a bar; a switch a rounded square. They are what is clicked.
-  const ICON_PX = { lamp: 46, strip: 46, switch: 34 };
+  // ---- the bird's-eye view's icons (decision 323): every lamp, LED strip and switch as a symbol, always on top and the same size on screen
+  // however far the view is zoomed. Its size follows the view (iconSize(): smaller on a phone), but what a finger hits is always 44 px
+  // (an unseen sprite behind it). A lamp is a lightbulb on a dark disc: outlined when off, filled in its light with rays when on, red and
+  // dashed when unavailable; a strip a bar, a switch a rounded square, by the same rules.
+  // The bulb, drawn on a 24-unit grid: a round globe narrowing to its neck, and the screw base under it.
+  const BULB = typeof Path2D === 'function' ? new Path2D('M12 2.5A6.5 6.5 0 0 1 15.75 14.3V16.5A1 1 0 0 1 14.75 17.5H9.25A1 1 0 0 1 8.25 16.5V14.3A6.5 6.5 0 0 1 12 2.5Z') : null;
+  const BASE = typeof Path2D === 'function' ? new Path2D('M9.25 19H14.75V20A1.5 1.5 0 0 1 13.25 21.5H10.75A1.5 1.5 0 0 1 9.25 20Z') : null;
   function sizeIcons() {
-    const h = container.clientHeight || 1, k = 2 * Math.tan(persp.fov * Math.PI / 360) / h;
-    for (const i of icons.values()) i.sprite.scale.setScalar(ICON_PX[i.kind] * k);
+    const w = container.clientWidth || 1, h = container.clientHeight || 1, k = 2 * Math.tan(persp.fov * Math.PI / 360) / h;
+    for (const i of icons.values()) {
+      const px = iconSize(w, h, i.kind);
+      i.sprite.scale.setScalar(px * k);
+      i.hit.scale.setScalar(Math.max(px, ICON_HIT) * k);
+    }
   }
   function drawIcon(i, a) {
-    const c = i.ctx, on = a?.available && a.on, col = a?.rgb ? `rgb(${a.rgb.join(',')})` : '#ffd27a';
+    const c = i.ctx, on = a?.available && a.on, na = a && !a.available, col = a?.rgb ? `rgb(${a.rgb.join(',')})` : '#ffd27a';
+    const ink = na ? '#e5534b' : on ? col : '#c9ced8';
     c.clearRect(0, 0, 128, 128);
-    c.lineWidth = 9; c.setLineDash(a && !a.available ? [14, 10] : []);
-    c.fillStyle = on ? col : '#1d2128';
-    c.strokeStyle = a && !a.available ? '#e5534b' : on ? '#ffffff' : '#a3abb8';
+    c.setLineDash(na ? [12, 9] : []);
+    c.lineWidth = 6;
+    c.fillStyle = 'rgba(29,33,40,0.9)';
+    c.strokeStyle = na ? '#e5534b' : on ? col : '#6b7482';
     c.beginPath();
-    if (i.kind === 'lamp') c.arc(64, 64, 54, 0, Math.PI * 2);
-    else if (i.kind === 'strip') c.roundRect(8, 40, 112, 48, 24);
-    else c.roundRect(14, 14, 100, 100, 22);
+    if (i.kind === 'lamp') c.arc(64, 64, 58, 0, Math.PI * 2);
+    else if (i.kind === 'strip') c.roundRect(6, 38, 116, 52, 26);
+    else c.roundRect(14, 14, 100, 100, 24);
     c.fill(); c.stroke();
     c.setLineDash([]);
-    if (i.kind === 'lamp') {                                     // the cross of the schematic lamp
-      c.strokeStyle = on ? '#2a2418' : '#a3abb8'; c.lineWidth = 8;
-      c.beginPath(); c.moveTo(30, 30); c.lineTo(98, 98); c.moveTo(98, 30); c.lineTo(30, 98); c.stroke();
+    if (i.kind === 'lamp' && BULB) {
+      c.save();
+      c.translate(64 - 12 * 3.6, 64 - 12 * 3.6 + 2); c.scale(3.6, 3.6);
+      if (on) {
+        c.fillStyle = col; c.fill(BULB); c.fill(BASE);
+        c.strokeStyle = col; c.lineWidth = 1.5; c.lineCap = 'round';   // rays round the globe
+        c.beginPath();
+        for (const d of [-150, -110, -70, -30, 10, 170]) { const r = d * Math.PI / 180; c.moveTo(12 + 8.6 * Math.cos(r), 9 + 8.6 * Math.sin(r)); c.lineTo(12 + 10.8 * Math.cos(r), 9 + 10.8 * Math.sin(r)); }
+        c.stroke();
+      } else {
+        c.strokeStyle = ink; c.lineWidth = 1.6; c.lineJoin = 'round';
+        c.stroke(BULB); c.fillStyle = ink; c.fill(BASE);
+      }
+      c.restore();
+    } else if (i.kind === 'strip') {
+      c.fillStyle = ink;
+      c.beginPath(); c.roundRect(26, 56, 76, 16, 8); c.fill();
     } else if (i.kind === 'switch') {
-      c.fillStyle = on ? '#2a2418' : '#a3abb8';
+      c.fillStyle = ink;
       c.beginPath(); c.arc(64, on ? 46 : 82, 16, 0, Math.PI * 2); c.fill();
     }
     i.tex.needsUpdate = true;
@@ -933,9 +956,14 @@ export function createView3d(container, hooks = {}) {
       sprite.renderOrder = 10;
       sprite.name = `${fx.id}:icon`;
       sprite.userData = { fixture: fx, label: f.bulb?.userData.label ?? f.box?.userData.label ?? fx.name ?? fx.id };
-      g.add(sprite);
-      pickables.push(sprite);
-      const i = { sprite, ctx: canvas.getContext('2d'), tex, kind: f.kind };
+      // what a finger hits: an unseen sprite of at least ICON_HIT px behind the icon (a raycast does not look at its opacity)
+      const hit = new THREE.Sprite(new THREE.SpriteMaterial({ sizeAttenuation: false, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+      hit.position.copy(at);
+      hit.name = `${fx.id}:hit`;
+      hit.userData = sprite.userData;
+      g.add(sprite, hit);
+      pickables.push(sprite, hit);
+      const i = { sprite, hit, ctx: canvas.getContext('2d'), tex, kind: f.kind };
       icons.set(fx.id, i);
       drawIcon(i, f.state);
     }
