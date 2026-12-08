@@ -247,12 +247,15 @@ async function main() {
     label: fx => fallbackName(fx, 'fixture'),
     appearance: fx => view.appearanceOf(fx.id),
   });
-  $('cleanOn').checked = cleanLook();
-  $('cleanOn').addEventListener('change', e => {
-    writePrefs({ look: e.target.checked ? 'clean' : undefined });
+  const showClean = () => { const on = cleanLook(); $('cleanBtn').classList.toggle('on', on); $('cleanBtn').setAttribute('aria-pressed', String(on)); };
+  showClean();
+  $('cleanBtn').addEventListener('click', () => {
+    const on = !cleanLook();
+    writePrefs({ look: on ? 'clean' : 'normal' });
     if (params.get('look')) { params.delete('look'); history.replaceState(null, '', `?${params}`); }   // the choice wins over the link from now on
+    showClean();
     roomCard.close();
-    view.setPalette(e.target.checked ? CLEAN_PALETTE : DARK_PALETTE);
+    view.setPalette(on ? CLEAN_PALETTE : DARK_PALETTE);
     drawPlan();
     if (view3d && bird()) { build3d('look'); refreshFixtures(); }
   });
@@ -442,7 +445,7 @@ async function main() {
     $('dayBtn').hidden = !is3d;
     $('panel3d').hidden = !is3d;
     $('panel2d').hidden = is3d;
-    $('panelClean').hidden = v === '3d';
+    $('cleanBtn').hidden = v === '3d';
     $('birdRow').hidden = v !== 'birdseye';
     $('stackRow').hidden = v === 'birdseye' || model.levels.length < 2;
     $('proj').hidden = v === 'birdseye';

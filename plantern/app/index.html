@@ -30,7 +30,7 @@
   <svg id="plan"></svg>
   <div id="view3d" hidden></div>
   <div id="viewbar" role="tablist">
-    <button data-view="2d" class="on">2D</button><button data-view="3d">3D</button><button data-view="birdseye" title="Bird's-eye: one floor from above at a tilt, with its light and colours; north up. Drag pans, the wheel zooms">Bird's-eye</button><button type="button" id="dayBtn" hidden aria-pressed="false" title="Daylight in 3D on or off (the Light choice in the 3D panel)">☀ Daylight</button>
+    <button data-view="2d" class="on">2D</button><button data-view="3d">3D</button><button data-view="birdseye" title="Bird's-eye: one floor from above at a tilt, with its light and colours; north up. Drag pans, the wheel zooms">Bird's-eye</button><button type="button" id="cleanBtn" aria-label="Simple" aria-pressed="false" title="Simple: a calm look for a wall display (the 2D plan and the bird's-eye view): walls in one grey, furniture as dim outlines, each lit room filled with its light. A tap in a room with one lamp switches it; with more, a card lists them. Remembered in this browser (?look=clean or ?look=normal in the address wins)."><span aria-hidden="true">◐</span><span class="vlabel"> Simple</span></button><button type="button" id="dayBtn" aria-label="Daylight" hidden aria-pressed="false" title="Daylight in 3D on or off (the Light choice in the 3D panel)"><span aria-hidden="true">☀</span><span class="vlabel"> Daylight</span></button>
   </div>
   <div id="status"></div>
   <div id="compass"></div>
@@ -46,11 +46,6 @@
   <h2>Home Assistant</h2>
   <div id="haStatus" class="help"></div>
   <div id="ents"></div>
-  <section id="panelClean">
-    <div class="slrow" title="The clean look, for a wall display (the 2D plan and the bird's-eye view): dark, walls in one grey, furniture as dim outlines, each lit room filled with its light. A tap in a room with one lamp switches it; with more, a card lists them. Remembered in this browser (?look=clean or ?look=normal in the address wins).">
-      <div class="slhead"><label class="inl"><input type="checkbox" id="cleanOn"> Clean (for a wall display)</label></div>
-    </div>
-  </section>
   <section id="panel3d" hidden>
     <h2>3D view</h2>
     <div class="row btns">

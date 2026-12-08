@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.64
+
+- Viewer: the clean look is now the Simple button beside the views
+
 ## 0.8.63
 
 - Clean plan: quieter camera coverage (dotted outline, faint fill), no roof outlines

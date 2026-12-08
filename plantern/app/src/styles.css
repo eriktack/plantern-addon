@@ -112,6 +112,7 @@ small{color:var(--mut)}
 #view3d .msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);padding:24px;text-align:center}
 #viewbar{position:absolute;top:10px;left:10px;display:flex;border:1px solid #3a404b;border-radius:7px;overflow:hidden;z-index:2}
 #viewbar button{border:0;border-radius:0;padding:5px 14px}
+@media (max-width:600px){#viewbar .vlabel{display:none}#viewbar button{padding:5px 10px}}   /* a phone: Simple and Daylight as their icon, so the floor switch beside the bar has room */
 .btns{display:flex;flex-wrap:wrap;gap:6px}
 svg[hidden],#view3d[hidden],section[hidden]{display:none}
 #cap label{display:block;margin-bottom:8px;font-size:12px;color:var(--mut)}
