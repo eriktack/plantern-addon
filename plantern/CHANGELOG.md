@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.62
+
+- Clean plan: lamps drawn as lightbulbs, as in the bird's-eye view
+
 ## 0.8.61
 
 - Bird's-eye: icons sized to the screen (smaller on a phone, still easy to tap), lamps drawn as lightbulbs

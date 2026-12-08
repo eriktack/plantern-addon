@@ -206,6 +206,10 @@ function drawYard(g, yard, palette, materials = {}, baseUrl = '', defs = null) {
 const BULB_PATH = 'M -46 52 C -118 12 -102 -104 0 -104 C 102 -104 118 12 46 52 Z M -40 74 H 40 M -28 96 H 28';
 
 /** A strip's many overlapping glows are each dimmer than a lamp's, so they add up to about one lamp's light. */
+/** The clean plan's lamp: a lightbulb on a 24-unit grid (globe and neck, the screw base, rays when on), the same as the bird's-eye icon (render3d/view.js). */
+const CLEAN_BULB = 'M12 2.5A6.5 6.5 0 0 1 15.75 14.3V16.5A1 1 0 0 1 14.75 17.5H9.25A1 1 0 0 1 8.25 16.5V14.3A6.5 6.5 0 0 1 12 2.5Z';
+const CLEAN_BULB_BASE = 'M9.25 19H14.75V20A1.5 1.5 0 0 1 13.25 21.5H10.75A1.5 1.5 0 0 1 9.25 20Z';
+const CLEAN_BULB_RAYS = 'M4.55 4.70L2.65 3.60M9.06 0.92L8.31 -1.15M14.94 0.92L15.69 -1.15M19.45 4.70L21.35 3.60M20.47 10.49L22.64 10.88M3.53 10.49L1.36 10.88';
 const STRIP_GLOW = 0.55;
 const PADLOCK_MM = 260;
 const LAMP_R = 220;
@@ -411,12 +415,16 @@ export function createPlanView(svg, hooks = {}) {
       if (fx.kind === 'strip') { drawStrip(fx, geo.fixtureLine(fx), fixtureLabel, defs, gFix, gLight, occ); continue; }
       const s = toSvg(c), g = el('g', { class: 'fix', transform: `translate(${s[0]} ${s[1]})` }, gFix);
       el('title', {}, g).textContent = fixtureLabel(fx);
-      if (clean && fx.kind === 'lamp') {                             // the schematic lamp symbol: a circle with a cross, filled in its light when on (decision 322)
+      if (clean && fx.kind === 'lamp') {                             // the lamp symbol: a lightbulb on a dark disc, filled in its light with rays when on (decision 322, as the bird's-eye icons)
         fixRoom.set(fx.id, roomOf(level, c, sideRooms(geo, fx)));
         el('circle', { r: 300, fill: 'transparent' }, g);             // the part to tap
         fixEls[fx.id] = el('circle', { r: LAMP_R }, g);
-        const d = LAMP_R * Math.SQRT1_2;
-        fixHalo[fx.id] = el('path', { d: `M ${-d} ${-d} L ${d} ${d} M ${-d} ${d} L ${d} ${-d}`, fill: 'none', 'stroke-linecap': 'round', 'pointer-events': 'none' }, g);
+        const b = el('g', { transform: `scale(${LAMP_R * 2 * 0.7 / 24}) translate(-12 -11.5)`, 'pointer-events': 'none' }, g);
+        fixHalo[fx.id] = {
+          bulb: el('path', { d: CLEAN_BULB, 'stroke-linejoin': 'round' }, b),
+          base: el('path', { d: CLEAN_BULB_BASE }, b),
+          rays: el('path', { d: CLEAN_BULB_RAYS, fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 1.5 }, b),
+        };
       } else fixEls[fx.id] = fx.kind === 'lamp' ? el('path', { d: BULB_PATH }, g) : el('rect', { x: -90, y: -90, width: 180, height: 180, rx: 30 }, g);
       g.addEventListener('click', ev => hooks.onFixtureClick?.(fx, ev));
       if (fx.kind === 'lamp' && fx.radius && !clean) {              // the clean plan has no glow: the room's wash says it is lit
@@ -481,12 +489,21 @@ export function createPlanView(svg, hooks = {}) {
     }
     if (clean) {
       const lit = a.available && a.on, h = fixHalo[id];
-      if (sh.tagName === 'circle') {                                  // the lamp symbol: filled in its colour when on, a grey outline when off
+      if (sh.tagName === 'circle') {                                  // the lamp symbol: a dark disc ringed in its light when on, grey when off
         sh.setAttribute('stroke', !a.available ? palette.fixtureUnavailable : lit ? col : palette.fixtureOffStroke);
-        sh.setAttribute('fill', lit ? col : palette.floor);
-        sh.setAttribute('stroke-width', 30);
+        sh.setAttribute('fill', palette.floor);
+        sh.setAttribute('stroke-width', 26);
       }
-      if (h) { h.setAttribute('stroke', !a.available ? palette.fixtureUnavailable : lit ? palette.floor : palette.fixtureOffStroke); h.setAttribute('stroke-width', 30); }
+      if (h) {                                                        // the bulb: filled in its light with rays when on, an outline when off
+        const ink = !a.available ? palette.fixtureUnavailable : lit ? col : palette.fixtureOffStroke;
+        h.bulb.setAttribute('fill', lit ? col : 'none');
+        h.bulb.setAttribute('stroke', ink);
+        h.bulb.setAttribute('stroke-width', lit ? 0 : 1.6);
+        h.bulb.setAttribute('stroke-dasharray', a.available ? '' : '2.5 1.8');
+        h.base.setAttribute('fill', ink);
+        h.rays.setAttribute('stroke', col);
+        h.rays.style.display = lit ? '' : 'none';
+      }
       if (sh.tagName === 'polyline') sh.setAttribute('stroke-width', 110);
       apps.set(id, a);
       const room = fixRoom.get(id), w = room && washEls.get(room);
