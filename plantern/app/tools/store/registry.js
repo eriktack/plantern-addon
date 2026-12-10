@@ -132,7 +132,21 @@ export class Registry extends EventEmitter {
    * file changed since then, the change is merged by entity id: { version, merged: value } when that
    * worked, { conflict: { theirs, theirsVersion, merged, conflicts } } when the person has to choose.
    */
-  async save(id, file, value, base, client) {
+  /**
+   * Save one house file. Saves of the same file run one after another (RF6): each reads what the one before wrote, so two
+   * saves started together are merged by entity id instead of the second overwriting the first.
+   */
+  save(id, file, value, base, client) {
+    const key = `${id}/${file}`, q = (this.saving ??= new Map());
+    const run = () => this.saveNow(id, file, value, base, client);
+    const p = (q.get(key) || Promise.resolve()).then(run, run);
+    const tail = p.catch(() => {});
+    q.set(key, tail);
+    tail.then(() => { if (q.get(key) === tail) q.delete(key); });
+    return p;
+  }
+
+  async saveNow(id, file, value, base, client) {
     const f = this.find(id);
     if (!f) throw Object.assign(new Error(`no house "${id}"`), { status: 404 });
     if (file !== 'location' && file !== 'model') throw Object.assign(new Error('file must be location or model'), { status: 400 });
@@ -217,12 +231,23 @@ export class Registry extends EventEmitter {
   async updateStore(id, cfg, secrets) {
     const i = this.settings.stores.findIndex(s => s.id === id);
     if (i < 0) throw Object.assign(new Error(`no storage "${id}"`), { status: 404 });
-    const old = this.stores.find(s => s.id === id);
+    // the new storage is opened first and swapped in only when it opened (RF9): a failure leaves the old one open and in use,
+    // with its old settings and secrets
+    const old = this.stores.find(s => s.id === id), oldCfg = this.settings.stores[i];
+    const hasSecrets = secrets && Object.keys(secrets).length, oldSecrets = this.secrets[id] ? { ...this.secrets[id] } : undefined;
+    const nextCfg = { ...oldCfg, ...cfg, id };
+    if (hasSecrets) await this.changeSecrets(s => { s[id] = { ...(s[id] || {}), ...secrets }; });
+    let store;
+    try {
+      store = await makeStore(nextCfg, this.ctx());
+      await store.open();
+    } catch (e) {
+      store?.close?.();
+      if (hasSecrets) await this.changeSecrets(s => { if (oldSecrets) s[id] = oldSecrets; else delete s[id]; });
+      throw e;
+    }
     old?.close?.();
-    this.settings.stores[i] = { ...this.settings.stores[i], ...cfg, id };
-    if (secrets && Object.keys(secrets).length) await this.changeSecrets(s => { s[id] = { ...(s[id] || {}), ...secrets }; });
-    const store = await makeStore(this.settings.stores[i], this.ctx());
-    await store.open();
+    this.settings.stores[i] = nextCfg;
     if (this.watching) store.watch?.(() => this.poke(store));
     this.stores = this.stores.map(s => (s.id === id ? store : s));
     await saveSettings(this.dataDir, this.settings);

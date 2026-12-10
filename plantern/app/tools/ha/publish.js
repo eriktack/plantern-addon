@@ -117,12 +117,23 @@ async function listFiles(dir, rel = '') {
   return out;
 }
 
-/** Copy the files of a house's assets/ folder (textures) into target; returns the relative names. */
-async function mirrorAssets(from, to) {
+/**
+ * Copy the files of a house's assets/ folder (textures, photos under the plan) into target; returns the relative names.
+ * prune: remove what target has and the house no longer does (RF8: a deleted photo must not stay readable without login).
+ */
+async function mirrorAssets(from, to, { prune = false } = {}) {
   const names = await listFiles(from);
   for (const n of names) await writeIfChanged(path.join(to, ...n.split('/')), await fs.readFile(path.join(from, ...n.split('/'))));
+  if (prune) {
+    const have = new Set(names);
+    for (const n of await listFiles(to)) if (!have.has(n)) await fs.rm(path.join(to, ...n.split('/')), { force: true });
+  }
   return names;
 }
+
+/** The storage states in which its houses cannot be seen right now (a share not mounted, a folder gone): keep their copies. */
+const UNREACHABLE = new Set(['offline', 'error']);
+const MANIFEST = '.published.json';     // locations/.published.json: which storage each published house came from
 
 /**
  * The publisher. registry: the Registry (houses(), load(), find(), events 'changed' and 'houses'); hub: the HA hub
@@ -190,26 +201,39 @@ export function createPublisher({ registry, hub = null, glb = null, root, target
     // 2. the houses
     await registry.ready;
     const houses = registry.houses(), listed = [], keep = new Set();
+    // what was published before: the index (names and paths) and which storage each house came from
+    const readJson = async f => { try { return JSON.parse(await fs.readFile(path.join(target, 'locations', f), 'utf8')); } catch { return null; } };
+    const before = new Map(((await readJson('index.json'))?.locations || []).map(l => [l.id, l]));
+    const cameFrom = (await readJson(MANIFEST)) || {}, nowFrom = {};
+    const carry = id => { if (before.has(id) && !listed.some(l => l.id === id)) listed.push(before.get(id)); };
     for (const h of houses) {
       keep.add(h.id);
+      if (h.store) nowFrom[h.id] = h.store;
       try {
         const loaded = await registry.load(h.id), loc = JSON.parse(loaded.location.text);
         const dir = path.join(target, 'locations', h.id);
         await writeIfChanged(path.join(dir, 'location.json'), Buffer.from(loaded.location.text));
         await writeIfChanged(path.join(dir, loc.model || 'model.json'), Buffer.from(loaded.model.text));
         const src = registry.find(h.id)?.house?.dir;
-        if (src) await mirrorAssets(path.join(src, 'assets'), path.join(dir, 'assets'));
+        if (src) await mirrorAssets(path.join(src, 'assets'), path.join(dir, 'assets'), { prune: true });
         if (glb) summary.models += await publishModels(h.id, JSON.parse(loaded.model.text), src, path.join(dir, 'glb'), summary);
         listed.push({ id: h.id, name: h.name || h.id, path: `${h.id}/` });
         summary.houses.push(h.id);
-      } catch (e) { summary.skipped.push(`${h.id}: ${e.message}`); }
+      } catch (e) { summary.skipped.push(`${h.id}: ${e.message}`); carry(h.id); }   // its old copy stays, and stays listed
     }
-    await writeIfChanged(path.join(target, 'locations', 'index.json'), Buffer.from(JSON.stringify({ default: listed[0]?.id, locations: listed }, null, 2) + '\n'));
-    try {                                                           // houses that are gone (or hidden) disappear from /local too
+    // houses that are gone (or hidden) disappear from /local too, but not those whose storage cannot be seen right now (RF8):
+    // an unmounted share lists no houses, and its houses come back when it does
+    const stores = new Map((registry.stores || []).map(st => [st.id, st]));
+    try {
       for (const e of await fs.readdir(path.join(target, 'locations'), { withFileTypes: true })) {
-        if (e.isDirectory() && !keep.has(e.name)) await fs.rm(path.join(target, 'locations', e.name), { recursive: true, force: true });
+        if (!e.isDirectory() || keep.has(e.name)) continue;
+        const st = stores.get(cameFrom[e.name]);
+        if (st && UNREACHABLE.has(st.status?.state)) { nowFrom[e.name] = st.id; carry(e.name); summary.skipped.push(`${e.name}: its storage is ${st.status.state}, the copy is kept`); continue; }
+        await fs.rm(path.join(target, 'locations', e.name), { recursive: true, force: true });
       }
     } catch { /* nothing yet */ }
+    await writeIfChanged(path.join(target, 'locations', 'index.json'), Buffer.from(JSON.stringify({ default: listed[0]?.id, locations: listed }, null, 2) + '\n'));
+    await writeIfChanged(path.join(target, 'locations', MANIFEST), Buffer.from(JSON.stringify(nowFrom, null, 2) + '\n'));
     // 3. the dashboard resource
     const url = resourceUrl(version);
     if (registered !== url) {

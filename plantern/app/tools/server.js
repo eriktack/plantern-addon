@@ -18,7 +18,7 @@ import os from 'node:os';
 import { checkWritablePath } from '../src/model/save.js';
 import { formatJson } from '../src/model/format.js';
 import { Registry } from './store/registry.js';
-import { defaultDataDir, renameRetry } from './store/settings.js';
+import { defaultDataDir, renameRetry, redact } from './store/settings.js';
 import { houseApi, readJsonBody, sameOrigin, writeGuard } from './store/api.js';
 import { createHaHub, haApi, supervisorFromEnv, readAddonOptions } from './ha/api.js';
 import { createPublisher, publishDir } from './ha/publish.js';
@@ -128,7 +128,7 @@ export function createPlanternServer(root, { env = process.env, dataDir = defaul
       if (url.pathname === '/api/save') return req.method === 'POST' ? await handleSave(root, req, res) : send(res, 405, { error: 'POST only' });
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'method not allowed');
       await handleStatic(root, req, res);
-    } catch (e) { send(res, 500, { error: e.message }); }
+    } catch (e) { send(res, 500, { error: redact(e.message, { ...registry.secrets, env: { token: env.SUPERVISOR_TOKEN } }) }); }   // RF12
   });
   // As an add-on: mirror the Lovelace card and the houses to /config/www/plantern (tools/ha/publish.js, S15)
   let publisher = null;

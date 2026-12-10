@@ -67,38 +67,81 @@ export async function readCacheLimit(dataDir) {
 /**
  * The thread that builds (build-worker.js, decision 287): one at a time, in the order asked. Started on the first build,
  * it keeps the process alive only while it has work, and a crashed one is replaced on the next build.
+ * A build that takes longer than timeoutMs ends the thread (RF10): that build fails with the reason, and the builds waiting
+ * behind it are sent again to a fresh thread, so one model that never returns cannot block every later build.
  * run(job, textures) → { glb, size, colour, meta? }; a failed build rejects with its message.
  */
-export function createBuilder() {
-  let worker = null, nextId = 1;
-  const waiting = new Map();             // id → { resolve, reject }
+export function createBuilder({ workerUrl = new URL('./build-worker.js', import.meta.url), timeoutMs = 60000 } = {}) {
+  let worker = null, nextId = 1, timer = null;
+  const waiting = new Map();             // id → { job, resolve, reject }, in the order sent: the first one is being built
+  const stopTimer = () => { clearTimeout(timer); timer = null; };
+  // the build at the head of the queue has timeoutMs from when it started (when the one before it finished)
+  const watchHead = () => {
+    stopTimer();
+    const head = waiting.keys().next();
+    if (head.done) return;
+    const id = head.value, w = worker;
+    timer = setTimeout(() => {
+      if (worker !== w || !waiting.has(id)) return;
+      const stuck = waiting.get(id);
+      waiting.delete(id);
+      stuck.reject(new Error(`the build took longer than ${Math.round(timeoutMs / 1000)} s and was stopped`));
+      restart(w);
+    }, timeoutMs);
+    timer.unref?.();
+  };
+  // end thread w and send what still waits to a fresh one
+  function restart(w) {
+    if (worker === w) worker = null;
+    w?.terminate().catch(() => {});
+    if (!waiting.size) { stopTimer(); return; }
+    start();
+    for (const [id, x] of waiting) worker.postMessage({ ...x.job, id });
+    worker.ref();
+    watchHead();
+  }
   function start() {
-    worker = new Worker(new URL('./build-worker.js', import.meta.url));
-    worker.unref();
-    worker.on('message', m => {
-      const w = waiting.get(m.id);
-      if (!w) return;
+    const w = new Worker(workerUrl);
+    worker = w;
+    w.unref();
+    w.on('message', m => {
+      if (worker !== w) return;                                  // an answer from a thread already replaced
+      const x = waiting.get(m.id);
+      if (!x) return;
       waiting.delete(m.id);
-      if (!waiting.size) worker?.unref();
-      m.error !== undefined ? w.reject(new Error(m.error)) : w.resolve({ glb: Buffer.from(m.glb.buffer, m.glb.byteOffset, m.glb.byteLength), size: m.size, colour: m.colour, meta: m.meta });
+      if (!waiting.size) { w.unref(); stopTimer(); } else watchHead();
+      m.error !== undefined ? x.reject(new Error(m.error)) : x.resolve({ glb: Buffer.from(m.glb.buffer, m.glb.byteOffset, m.glb.byteLength), size: m.size, colour: m.colour, meta: m.meta });
     });
+    // a thread that fails or ends by itself: everything it had fails (a crash is not retried); this thread's own events only
     const fail = e => {
-      const gone = worker; worker = null;
-      for (const w of waiting.values()) w.reject(new Error(`the build stopped: ${e?.message || e}`));
+      if (worker !== w) return;
+      worker = null; stopTimer();
+      for (const x of waiting.values()) x.reject(new Error(`the build stopped: ${e?.message || e}`));
       waiting.clear();
-      gone?.terminate().catch(() => {});
+      w.terminate().catch(() => {});
     };
-    worker.on('error', fail);
-    worker.on('exit', code => { if (worker) fail(`its thread ended (${code})`); });
+    w.on('error', fail);
+    w.on('exit', code => fail(`its thread ended (${code})`));
   }
   return {
     run(job) {
       if (!worker) start();
       const id = nextId++;
       worker.ref();
-      return new Promise((resolve, reject) => { waiting.set(id, { resolve, reject }); worker.postMessage({ ...job, id }); });
+      return new Promise((resolve, reject) => {
+        waiting.set(id, { job, resolve, reject });
+        worker.postMessage({ ...job, id });
+        if (waiting.size === 1) watchHead();
+      });
     },
-    async close() { const w = worker; worker = null; await w?.terminate(); },
+    /** Stop the thread; builds still waiting fail (RF10: nobody waits for an answer that never comes). A later build starts a new one. */
+    async close() {
+      stopTimer();
+      const w = worker; worker = null;
+      for (const x of waiting.values()) x.reject(new Error('the builder was closed'));
+      waiting.clear();
+      await w?.terminate();
+    },
   };
 }
 

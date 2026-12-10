@@ -48,6 +48,7 @@ export function supervisorFromEnv(env = process.env, { options = {}, log } = {})
 export function createHaHub({ dataDir, WebSocketImpl = globalThis.WebSocket, fetchImpl = globalThis.fetch, testTimeout = 8000, supervisor = null, handshakeMs, log = () => {} } = {}) {
   const builtin = supervisor ? (supervisor.name || BUILTIN) : null;       // the built-in connection's name
   const hub = new EventEmitter(), bridges = new Map(), file = path.join(dataDir, 'ha.json');
+  hub.dataDir = dataDir;                                          // for masking secrets in error answers (haApi)
   const read = async () => { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return { connections: {} }; throw e; } };
   const write = conf => writeAtomic(file, JSON.stringify(conf, null, 2) + '\n');
   const stop = name => { bridges.get(name)?.close(); bridges.delete(name); };
@@ -221,7 +222,9 @@ export async function haApi(hub, req, res, url, { json, readJsonBody, writeGuard
     }
     return json(res, 404, { error: 'no such API' }), true;
   } catch (e) {
-    json(res, e.status || 500, { error: e.message });
+    // an error may quote a token (RF12): the stored ones, and the add-on's own
+    const secrets = await loadSecrets(hub.dataDir).catch(() => ({}));
+    json(res, e.status || 500, { error: redact(e.message, { ...secrets, supervisor: { token: process.env.SUPERVISOR_TOKEN } }) });
     return true;
   }
 }

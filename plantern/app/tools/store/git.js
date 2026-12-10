@@ -241,32 +241,42 @@ export class GitStore extends FolderStore {
     await this.run(['add', '--', ...paths]);
     if ((await this.run(['diff', '--cached', '--quiet'])).code === 0) return false;
     const r = await this.run([...(await this.who()), 'commit', '-q', '-m', message]);
-    if (r.code !== 0) throw new Error(`commit failed: ${r.err.trim()}`);
+    if (r.code !== 0) throw new Error(`commit failed: ${redact(r.err.trim(), this.ctx.secrets())}`);
     return true;
   }
 
   async write(h, file, text, { message } = {}) {
-    const w = await super.write(h, file, text);
+    // the file is written inside the job queue too (RF6), so a sync or a resolve never sees it half way, nor resets it under a save
     const rel = path.relative(this.root, this.filePath(h, file));
-    await this.serial(async () => { if (await this.commit([rel], `Plantern: ${message || `${h.name} ${file}.json`}`)) this.setStatus('pending'); });
+    const w = await this.serial(async () => {
+      const w = await super.write(h, file, text);
+      if (await this.commit([rel], `Plantern: ${message || `${h.name} ${file}.json`}`)) this.setStatus('pending');
+      return w;
+    });
     if (this.cfg.url) this.serial(() => this.push()).catch(() => {});
     return { ...w, sync: this.status };
   }
 
   /** An exported object's files in assets/<name>/ (folder.js): committed and pushed like a house save. */
   async writeAsset(h, name, files) {
-    const w = await super.writeAsset(h, name, files);
     const rel = path.relative(this.root, path.join(h.dir, 'assets', name));
-    await this.serial(async () => { if (await this.commit([rel], `Plantern: ${h.name} asset ${name}`)) this.setStatus('pending'); });
+    const w = await this.serial(async () => {
+      const w = await super.writeAsset(h, name, files);
+      if (await this.commit([rel], `Plantern: ${h.name} asset ${name}`)) this.setStatus('pending');
+      return w;
+    });
     if (this.cfg.url) this.serial(() => this.push()).catch(() => {});
     return { ...w, sync: this.status };
   }
 
   /** One file in the house folder (folder.js): committed and pushed like a house save. */
   async writeFile(h, rel, data) {
-    const w = await super.writeFile(h, rel, data);
     const relRepo = path.relative(this.root, path.join(h.dir, rel));
-    await this.serial(async () => { if (await this.commit([relRepo], `Plantern: ${h.name} ${rel}`)) this.setStatus('pending'); });
+    const w = await this.serial(async () => {
+      const w = await super.writeFile(h, rel, data);
+      if (await this.commit([relRepo], `Plantern: ${h.name} ${rel}`)) this.setStatus('pending');
+      return w;
+    });
     if (this.cfg.url) this.serial(() => this.push()).catch(() => {});
     return { ...w, sync: this.status };
   }
@@ -376,14 +386,23 @@ export class GitStore extends FolderStore {
 
   /** The person's pick after a conflict: keep the local version ('local') or the remote one ('remote'). */
   async resolve(use) {
+    if (use !== 'local' && use !== 'remote') throw new Error('use must be local or remote');
     return this.serial(async () => {
+      // only a real conflict is settled here (RF5): in any other state "take the repository's" would throw away saves not pushed yet
+      if (this.status.state !== 'conflict') throw new Error('There is no conflict to settle on this storage.');
+      const f = await this.run(['fetch', '-q', 'origin', this.branch]);
+      if (f.code !== 0) throw new Error(`Could not reach the repository to settle it: ${redact(f.err.trim(), this.ctx.secrets())}`);
+      // keep this computer's version reachable whichever is picked: refs/plantern-backup/<time> (not a branch, so not in the branch list)
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
+      const b = await this.run(['update-ref', `refs/plantern-backup/${stamp}`, 'HEAD']);
+      if (b.code !== 0) throw new Error(`Could not keep a backup of this computer's version: ${b.err.trim()}`);
       if (use === 'local') {
         const m = await this.run([...(await this.who()), 'merge', '-q', '-s', 'ours', '-m', 'Plantern: kept the version on this computer', `origin/${this.branch}`]);
         if (m.code !== 0) throw new Error(m.err.trim());
       } else if (use === 'remote') {
         const r = await this.run(['reset', '-q', '--hard', `origin/${this.branch}`]);
         if (r.code !== 0) throw new Error(r.err.trim());
-      } else throw new Error('use must be local or remote');
+      }
       this.setStatus('pending');
       await this.arrived();
       await this.push();

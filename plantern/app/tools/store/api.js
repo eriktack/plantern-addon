@@ -13,6 +13,7 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { inside } from './folder.js';
 import { storeRoutes } from './manage.js';
+import { redact } from './settings.js';
 import { ASSET_NAME } from '../../src/model/assets.js';
 import { underlayFileOk, UNDERLAY_TYPES } from '../../src/model/underlays.js';
 
@@ -94,7 +95,7 @@ export async function houseApi(registry, req, res, url, { ha } = {}) {
     if (await storeRoutes(registry, req, res, url, { json, readJsonBody })) return true;
     return json(res, 404, { error: 'no such API' }), true;
   } catch (e) {
-    json(res, e.status || 500, { error: e.status ? e.message : `${e.message}` });
+    json(res, e.status || 500, { error: redact(e.message, registry.secrets) });     // an error may quote a token or a password (RF12)
     return true;
   }
 }

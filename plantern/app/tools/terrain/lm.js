@@ -8,6 +8,45 @@ import { fromSweref } from '../../src/terrain/geojson.js';
 
 export const STAC_ITEMS = 'https://api.lantmateriet.se/stac-hojd/v1/collections/dtm-cog/items';
 const NODATA = -9000;
+const TIMEOUT = 60000;                 // ms for one request
+const MAX_BLOCK = 8 * 1024 * 1024;     // bytes: more than any one compressed 512 × 512 block (1 MB raw)
+
+/**
+ * Where the Geotorget login may go (RF7): https to a Lantmäteriet host only (the catalogue's sheets are on
+ * dl1.lantmateriet.se, checked 2026-12-10). A sheet's address comes from the catalogue's answer, so it is checked, not trusted.
+ */
+export function lmHost(url) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  return u.protocol === 'https:' && !u.username && !u.password && (u.hostname === 'lantmateriet.se' || u.hostname.endsWith('.lantmateriet.se'));
+}
+
+/** Read a body, refusing more than max bytes (the header first, then while reading). */
+async function readCapped(r, max) {
+  const n = Number(r.headers.get('content-length'));
+  if (n > max) throw new Error(`Lantmäteriet sent ${n} bytes where at most ${max} were expected`);
+  const parts = []; let got = 0;
+  if (!r.body?.getReader) { const b = new Uint8Array(await r.arrayBuffer()); if (b.length > max) throw new Error(`Lantmäteriet sent more than ${max} bytes`); return b; }
+  const rd = r.body.getReader();
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    got += value.length;
+    if (got > max) { rd.cancel().catch(() => {}); throw new Error(`Lantmäteriet sent more than ${max} bytes`); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(got); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+/** A request carrying the login: never redirected (a redirect is refused), within the time limit. */
+async function withLogin(fetchImpl, url, headers) {
+  if (!lmHost(url)) throw new Error(`the catalogue named a sheet outside Lantmäteriet (${new URL(url).host}); the login is not sent there`);
+  const r = await fetchImpl(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT) });
+  if (r.status >= 300 && r.status < 400) throw new Error(`Lantmäteriet sent the sheet elsewhere (${r.status}); the login is not sent on`);
+  return r;
+}
 
 /** The yard's outline in SWEREF 99 TM, as a box [minE, minN, maxE, maxN] (m), from plan points (mm) and the site. */
 export function swerefBox(boundary, site) {
@@ -76,7 +115,7 @@ export async function fetchTerrain(box, login, { fetchImpl = fetch, margin = 5, 
   // the sheets over the box, from the open catalogue (it searches in WGS 84)
   const corners = [[E0, N0], [E0 + cols, N0], [E0, N0 - rows], [E0 + cols, N0 - rows]].map(([E, N]) => fromSweref(E, N));
   const bbox = [Math.min(...corners.map(c => c[1])), Math.min(...corners.map(c => c[0])), Math.max(...corners.map(c => c[1])), Math.max(...corners.map(c => c[0]))];
-  const sres = await fetchImpl(`${STAC_ITEMS}?bbox=${bbox.map(v => v.toFixed(6)).join(',')}&limit=20`);
+  const sres = await fetchImpl(`${STAC_ITEMS}?bbox=${bbox.map(v => v.toFixed(6)).join(',')}&limit=20`, { signal: AbortSignal.timeout(TIMEOUT) });
   if (!sres.ok) throw new Error(`Lantmäteriet's catalogue answered ${sres.status}`);
   const items = (await sres.json()).features || [];
   if (!items.length) throw new Error('Lantmäteriet has no ground model here');
@@ -86,10 +125,11 @@ export async function fetchTerrain(box, login, { fetchImpl = fetch, margin = 5, 
     const url = it.assets?.data?.href;
     if (!url) continue;
     const range = async (a, b) => {
-      const r = await fetchImpl(url, { headers: { Authorization: auth, Range: `bytes=${a}-${b}` } });
+      if (b - a + 1 > MAX_BLOCK) throw new Error(`a block of ${it.id} is larger than expected`);
+      const r = await withLogin(fetchImpl, url, { Authorization: auth, Range: `bytes=${a}-${b}` });
       if (r.status === 401 || r.status === 403) throw new Error('Lantmäteriet refused the Geotorget login');
       if (!r.ok) throw new Error(`Lantmäteriet answered ${r.status} for ${it.id}`);
-      return new Uint8Array(await r.arrayBuffer());
+      return readCapped(r, b - a + 1);
     };
     sheets.push({ id: it.id, date: (it.properties?.datetime || it.properties?.start_datetime || '').slice(0, 10), range, h: await readHeader(range), blocks: new Map() });
   }
