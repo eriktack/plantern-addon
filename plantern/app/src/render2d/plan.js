@@ -19,6 +19,7 @@ import { stripSamples } from '../geometry/strip.js';
 import { assetKey } from '../model/assets.js';
 import { isDevice, DEVICE_DEFAULTS } from '../model/devices.js';
 import { layerOf } from '../model/device-layers.js';
+import { climateText } from '../ha/device-live.js';
 import { headingFromBearing } from '../model/orientation.js';
 import { cameraCone, sectorOutline, panSpan, reachArea, wifiGrid, wifiStep } from '../geometry/coverage.js';
 import { parseColour } from './palette.js';
@@ -57,7 +58,9 @@ const ICON_R = 150;                                     // mm: an icon's radius 
 /**
  * The devices of a level whose layer is on: devices = { layers: { cameras: 'off' | 'icons' | 'coverage', … }, northAngle,
  * status?(fx) → 'online' | 'offline' | 'unknown' | 'unbound' (an offline device gets a red dashed ring, DV11), focus? (a device
- * id: the others' coverage is dimmed, V5) }. A click on an icon calls onClick(fx, ev) (the popover, DV10).
+ * id: the others' coverage is dimmed, V5), always?(fx) (shown with its layer off, V6), alarm?(fx) (a smoke alarm, pulsing red, DV14),
+ * playing?(fx) ('playing' | 'paused' | 'idle', DV16), climate? (roomClimate(): written under room names with Climate on, DV15) }.
+ * A click on an icon calls onClick(fx, ev) (the popover, DV10).
  * Coverage (one layer at a time, device-layers.js) goes under the walls: a camera's cone cut by walls and its pan span
  * faintly, a Bluetooth proxy's reach. Icons go on top, each with its name on hover.
  */
@@ -65,8 +68,17 @@ function drawDevices(level, geo, occ, devices, gCov, gDev, fixtureLabel, palette
   const L = devices.layers || {}, north = devices.northAngle ?? 0, headingOf = b => headingFromBearing(b, north);
   const dim = fx => (devices.focus && devices.focus !== fx.id ? 0.25 : 1);   // V5: one device in focus, the others' coverage faint
   if (L.wifi === 'coverage' && devices.wifi) drawWifi(gCov, devices.wifi, palette);
+  // room climate (DV15): the mean temperature of the room's sensors, written small under the room's name, only with Climate on
+  if (L.climate && L.climate !== 'off') for (const c of devices.climate || []) {
+    const text = climateText(c);
+    if (!text) continue;
+    const lay = roomNameLayout(c.room.polygon, c.room.name || c.room.id, { avoid: labelObstacles(level, geo) }), at = toSvg(lay.pos);
+    const t = el('text', { x: at[0], y: at[1] + lay.size * (lay.lines.length * 0.625 + 0.75), 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': lay.size * 0.7, fill: palette.deviceLayer.climate, 'pointer-events': 'none', 'data-climate': c.room.id }, gDev);
+    t.textContent = text;
+  }
   for (const fx of level.fixtures || []) {
-    const id = layerOf(fx), step = id && L[id];
+    const id = layerOf(fx), forced = devices.always?.(fx) === true;
+    const step = id && (L[id] && L[id] !== 'off' ? L[id] : forced ? 'icons' : 'off');   // V6: an alarm or an offline camera shows with its layer off
     if (!step || step === 'off') continue;
     const c = geo.fixturePos(fx);
     if (!c) continue;
@@ -89,12 +101,19 @@ function drawDevices(level, geo, occ, devices, gCov, gDev, fixtureLabel, palette
     if (st === 'offline' || st === 'unknown') {                    // DV11: a device that is not there is ringed red (dashed when its state is unknown)
       el('circle', { r: ICON_R * 1.45, fill: 'none', stroke: palette.fixtureUnavailable, 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke', ...(st === 'unknown' ? { 'stroke-dasharray': '4 3' } : {}), 'data-status': st }, g);
     }
+    if (devices.alarm?.(fx)) {                                      // DV14: a smoke alarm, red and pulsing
+      const ring = el('circle', { r: ICON_R * 1.6, fill: palette.deviceLayer.smoke, 'fill-opacity': 0.35, stroke: palette.deviceLayer.smoke, 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke', 'data-alarm': fx.id }, g);
+      el('animate', { attributeName: 'r', values: `${ICON_R * 1.3};${ICON_R * 2.6};${ICON_R * 1.3}`, dur: '1.2s', repeatCount: 'indefinite' }, ring);
+      el('animate', { attributeName: 'fill-opacity', values: '0.5;0.05;0.5', dur: '1.2s', repeatCount: 'indefinite' }, ring);
+    }
+    const playing = devices.playing?.(fx);
+    if (playing === 'playing') el('circle', { r: ICON_R * 1.45, fill: 'none', stroke: colour, 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke', 'data-playing': fx.id }, g);   // DV16
     if (devices.focus === fx.id) el('circle', { r: ICON_R * 1.8, fill: 'none', stroke: colour, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'data-focus': '1' }, g);
     if (fx.kind === 'camera' && Number.isFinite(fx.bearing)) {
       const h = headingOf(fx.bearing) * Math.PI / 180, tip = toSvg([Math.cos(h) * ICON_R * 2.4, Math.sin(h) * ICON_R * 2.4]);
       el('line', { x1: 0, y1: 0, x2: tip[0], y2: tip[1], stroke: colour, 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke', 'stroke-linecap': 'round' }, g);
     }
-    el('circle', { r: ICON_R, fill: colour, stroke: ink, 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }, g);
+    el('circle', { r: ICON_R, fill: colour, stroke: ink, 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke', ...(playing && playing !== 'playing' ? { 'fill-opacity': 0.55 } : {}) }, g);
     if (fx.kind === 'ap') {
       for (const r of [55, 100]) el('path', { d: `M ${-r * 0.7} ${-r * 0.2 + 40} A ${r} ${r} 0 0 1 ${r * 0.7} ${-r * 0.2 + 40}`, fill: 'none', stroke: ink, 'stroke-width': 22, 'stroke-linecap': 'round' }, g);
       el('circle', { cx: 0, cy: 55, r: 22, fill: ink }, g);

@@ -70,7 +70,9 @@ export function deviceInfo(fx, binding, getState) {
   const status = deviceStatus(fx, binding, getState);
   const own = binding?.entity;
   const rows = [];
-  if (own) rows.push({ label: 'State', value: stateText(getState(own)), entity: own });
+  // a smoke detector's state is its alarm (DV14): said as such, not as on / off
+  const smokeText = st => (st?.state === 'on' ? 'Smoke alarm!' : st?.state === 'off' ? 'Clear' : stateText(st));
+  if (own) rows.push({ label: fx.role === 'smoke' ? 'Alarm' : fx.role === 'speaker' ? 'Playing' : 'State', value: fx.role === 'smoke' ? smokeText(getState(own)) : stateText(getState(own)), entity: own });
   for (const k of DEVICE_EXTRAS) if (binding?.[k]) rows.push({ label: EXTRA_LABEL[k], value: stateText(getState(binding[k])), entity: binding[k] });
   const noun = fixtureNoun(fx);
   return {

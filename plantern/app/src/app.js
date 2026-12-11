@@ -1,4 +1,5 @@
 import { deviceInfo, deviceStatus, deviceEntities } from './ha/device-info.js';
+import { smokeAlarm, speakerState, alwaysShown, roomClimate } from './ha/device-live.js';
 import { createDevicePopover } from './device-popover.js';
 import { loadLocalConfig } from './model/load.js';
 import { listHouses, openHouse, houseOptions } from './model/house.js';
@@ -320,7 +321,10 @@ async function main() {
     const layers = devLayers();
     let wifi = layers.wifi === 'coverage' && level ? wifiInputs(model, level.id, allGeos(), state().settings, wifiBand()) : null;
     if (wifi && wifi.aps.some(a => a.id === devFocus)) wifi = { ...wifi, aps: wifi.aps.filter(a => a.id === devFocus) };   // one access point in focus: its own reach
-    return { layers, northAngle: northAngleOf(model), status: devStatus, focus: devFocus, ...(wifi ? { wifi } : {}) };
+    const get = id => ha.getState(id), lv = shownLevel(), geo = state().geo;
+    // DV14 to DV16 and V6: alarms and offline cameras show with their layer off, speakers say whether they play, rooms their climate
+    const climate = layers.climate !== 'off' && lv && geo ? roomClimate(lv, bindings, get, fx => geo.fixturePos(fx)) : [];
+    return { layers, northAngle: northAngleOf(model), status: devStatus, focus: devFocus, always: fx => alwaysShown(fx, bindings[fx.id], get), alarm: fx => smokeAlarm(fx, bindings[fx.id], get), playing: fx => speakerState(fx, bindings[fx.id], get), climate, ...(wifi ? { wifi } : {}) };
   };
   const LAYER_SWATCH = DARK_PALETTE.deviceLayer;
   function renderDeviceLayers() {
@@ -607,7 +611,7 @@ async function main() {
     if (devIds.has(id)) {
       const open = devIds.get(id).find(f => f.id === devPop.openId());
       if (open) devPop.update(devInfo(open));
-      if (Object.values(devLayers()).some(st => st !== 'off')) devicesChanged();
+      devicesChanged();                                               // also with every layer off: an alarm shows anyway (V6)
     }
     // every level on show, not only the selected one: the 3D view can show the floors below and above too (stack setting)
     const fxs = level ? shownLevels().flatMap(s => s.level.fixtures || []) : [];

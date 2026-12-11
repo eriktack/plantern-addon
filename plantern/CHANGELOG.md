@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.70
+
+- Devices on the plan: a smoke alarm pulses red (shown even with its layer off, as is an offline camera), rooms show their temperature and humidity, speakers show when they play
+
 ## 0.8.69
 
 - 3D: no more flicker along the edges of a stair opening that lies against walls
