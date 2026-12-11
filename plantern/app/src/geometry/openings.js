@@ -12,14 +12,15 @@
 // in the wall (without it, across the whole wall).
 
 import { facePoint, centrePoint } from './walls.js';
-import { unitSpan, DOOR_CASING } from './fittings.js';
+import { unitSpan, DOOR_CASING, glazingBars, doorGlassParts } from './fittings.js';
 
 /**
- * { lines: [[p, q]], dashed: [[p, q]], arcs: [{ c, r, from, to, dashed }] } for opening o on wall w (frame f).
+ * { lines: [[p, q]], dashed: [[p, q]], arcs: [{ c, r, from, to, dashed }], glass: [[p, q]] } for opening o on wall w (frame f).
+ * glass: the stretch of a door's leaf that is glass (doorGlass), drawn in the window colour along the leaf's middle.
  * `open` (a hinged door): drawn open, the default; false draws it shut (doorOpen() in model/doors.js).
  */
 export function openingSymbol(w, f, o, { open = true } = {}) {
-  const s0 = o.offset, s1 = o.offset + o.width, out = { lines: [], dashed: [], arcs: [] };
+  const s0 = o.offset, s1 = o.offset + o.width, out = { lines: [], dashed: [], arcs: [], glass: [] };
   const face = side => [facePoint(w, f, side, s0), facePoint(w, f, side, s1)];
   const side = o.swing === 'left' ? 'left' : 'right', into = side === 'left' ? f.n : [-f.n[0], -f.n[1]];
   const oneLeaf = (sh, so, dashed) => {                       // hinged at sh, closing towards so
@@ -53,17 +54,23 @@ export function openingSymbol(w, f, o, { open = true } = {}) {
     const rect = (sa, sb, ta, tb) => { const q = [P(sa, ta), P(sb, ta), P(sb, tb), P(sa, tb)]; q.forEach((p, i) => out.lines.push([p, q[(i + 1) % 4]])); };
     rect(s0, s0 + DOOR_CASING, u.t0, u.t1); rect(s1 - DOOR_CASING, s1, u.t0, u.t1);
     const a = s0 + DOOR_CASING, b = s1 - DOOR_CASING, toLeft = side === 'left', face = toLeft ? u.t1 : u.t0, dir = toLeft ? 1 : -1;
+    // the glass of a door window across the leaf (x from its start, doorGlassParts), or null
+    const glassX = W => doorGlassParts(W, 0, 2000, o.doorGlass).glass;
     const swung = (hinge, near, r) => {
       const sa = near ? hinge : hinge - u.depth, sb = near ? hinge + u.depth : hinge;
       rect(sa, sb, Math.min(face, face + dir * r), Math.max(face, face + dir * r));
+      const g = glassX(r), sm = (sa + sb) / 2;
+      if (g) out.glass.push([P(sm, face + dir * g[0]), P(sm, face + dir * g[1])]);
       out.arcs.push({ c: P(hinge, face), r, from: P(hinge, face + dir * r), to: P(near ? hinge + r : hinge - r, face), dashed: false });
     };
     if (open) {
       if (o.leaves === 2) { const half = (b - a) / 2; swung(a, true, half); swung(b, false, half); }
       else if (o.hinge === 'far') swung(b, false, b - a);
       else swung(a, true, b - a);
-    } else if (o.leaves === 2) { const m = (a + b) / 2; rect(a, m, u.t0, u.t1); rect(m, b, u.t0, u.t1); }
-    else rect(a, b, u.t0, u.t1);
+    } else {
+      const shut = (from, to) => { rect(from, to, u.t0, u.t1); const g = glassX(to - from), tm = (u.t0 + u.t1) / 2; if (g) out.glass.push([P(from + g[0], tm), P(from + g[1], tm)]); };
+      if (o.leaves === 2) { const m = (a + b) / 2; shut(a, m); shut(m, b); } else shut(a, b);
+    }
   }
   else if (o.type === 'window') {
     const c0 = centrePoint(w, f, s0), c1 = centrePoint(w, f, s1);
@@ -74,6 +81,13 @@ export function openingSymbol(w, f, o, { open = true } = {}) {
     } else {
       const [l0, l1] = face('left'), [r0, r1] = face('right');
       out.lines.push([l0, l1], [r0, r1], [c0, c1]);
+    }
+    if (o.glazing?.cols > 1) {
+      // glazing bars (spröjs): an upright bar is a tick across the frame, in each sash as the 3D view has them
+      const u = unitSpan(w, f, o), thick = o.thickness || o.placement || o.shift, ta = thick ? u.t0 : -f.offR, tb = thick ? u.t1 : f.offL;
+      const P = (sx, t) => [w.a[0] + f.u[0] * sx + f.n[0] * t, w.a[1] + f.u[1] * sx + f.n[1] * t], FR = 55, MU = 45, mid = (s0 + s1) / 2;
+      const panes = o.leaves === 2 || o.opens === 'sliding' ? [[s0 + FR, mid - MU / 2], [mid + MU / 2, s1 - FR]] : [[s0 + FR, s1 - FR]];
+      for (const [pa, pb] of panes) for (const g of glazingBars(pa, pb, 0, 1, { ...o.glazing, rows: 1 })) { const x = (g.a + g.b) / 2; out.lines.push([P(x, ta), P(x, tb)]); }
     }
     if (o.opens === 'side-hung' || o.opens === 'tilt-turn') leaf(true);
     if (o.opens === 'sliding') {

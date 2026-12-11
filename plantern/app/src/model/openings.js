@@ -1,7 +1,7 @@
 // Openings (doors, windows, passages; PLANTERN.md §6.1): the rules an opening must meet. Pure.
 
 import { wallProfile } from '../geometry/walls.js';
-import { PLACEMENTS } from '../geometry/fittings.js';
+import { PLACEMENTS, doorGlassParts } from '../geometry/fittings.js';
 
 export const OPENING_TYPES = ['door', 'window', 'passage'];
 export const WINDOW_OPENS = ['fixed', 'side-hung', 'top-hung', 'bottom-hung', 'tilt-turn', 'sliding'];
@@ -68,6 +68,33 @@ export function checkOpening(o, wall, level, others = []) {
   if (o.shift !== undefined && (o.type === 'passage' || !Number.isFinite(o.shift))) err.push(o.type === 'passage' ? 'a passage has no shift (it is as deep as the wall)' : 'shift must be a number of mm (+ toward the left side, − toward the right)');
   if (o.sillDepth !== undefined && (o.type !== 'window' || !(o.sillDepth >= 0))) err.push(o.type !== 'window' ? 'sillDepth is for windows' : 'sillDepth must be 0 or more (mm)');
   if (o.sillColor !== undefined && (o.type !== 'window' || !hex(o.sillColor))) err.push(o.type !== 'window' ? 'sillColor is for windows' : 'sillColor must look like #rrggbb');
+  // glazing bars (spröjs): panes across and up the glass of a window, or of a door's window
+  if (o.glazing !== undefined) {
+    const g = o.glazing, count = v => v === undefined || (Number.isInteger(v) && v >= 1 && v <= 12);
+    if (o.type === 'passage' || typeof g !== 'object' || g === null) err.push(o.type === 'passage' ? 'a passage has no glazing (nothing is in it)' : 'glazing must be { cols, rows, bar }');
+    else {
+      if (!count(g.cols) || !count(g.rows)) err.push('glazing cols and rows must be whole numbers from 1 to 12');
+      if (g.bar !== undefined && !(g.bar >= 5 && g.bar <= 150)) err.push('glazing bar must be 5 to 150 mm wide');
+      if (o.type === 'door' && !o.doorGlass) err.push('glazing on a door needs a window in it (doorGlass)');
+    }
+  }
+  // a window in a door's leaf
+  if (o.doorGlass !== undefined) {
+    const dg = o.doorGlass;
+    if (o.type !== 'door' || typeof dg !== 'object' || dg === null) err.push(o.type !== 'door' ? 'doorGlass is for doors' : 'doorGlass must be { height, frame, edge }');
+    else if (!['half', 'full'].includes(dg.height)) err.push('doorGlass height must be "half" or "full"');
+    else if ((dg.frame !== undefined && !(dg.frame >= 0)) || (dg.edge !== undefined && !(dg.edge >= 0))) err.push('doorGlass frame and edge must be 0 or more (mm)');
+  }
   return err;
+}
+
+/** Warnings about an opening that is valid but will not look as meant: [message]. */
+export function openingWarnings(o) {
+  const out = [], dg = o.doorGlass;
+  if (o.type === 'door' && dg && ['half', 'full'].includes(dg.height) && o.width > 0 && o.head > o.sill) {
+    const W = o.leaves === 2 ? o.width / 2 : o.width;
+    if (!doorGlassParts(W, o.sill, o.head, dg).glass) out.push(`no room for the window in the door: its leaf (${Math.round(W)} × ${Math.round(o.head - o.sill)} mm) is too small for the edge and frame, so it is drawn solid`);
+  }
+  return out;
 }
 

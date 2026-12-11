@@ -77,6 +77,7 @@ export function openingSvg(o, lv, geo, fs) {
   out += `<line x1="${h0[0]}" y1="${h0[1]}" x2="${h1[0]}" y2="${h1[1]}" stroke="${openingAssumed(o).length ? '#ffb45455' : 'transparent'}" stroke-width="${fs * 1.2}"/>`;   // hit area (tinted while still default)
   out += sym.lines.map(l => seg(l, false)).join('') + sym.dashed.map(l => seg(l, true)).join('');
   for (const a of sym.arcs) out += `<path d="${arcPathSvg(toSvg(a.c), a.r, toSvg(a.from), toSvg(a.to))}" fill="none" stroke="${color}" stroke-width="${sw * 0.7}" stroke-dasharray="${fs / 3} ${fs / 4}"/>`;
+  for (const [p, q] of sym.glass || []) { const [a, b] = [toSvg(p), toSvg(q)]; out += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#6cb6ff" stroke-width="${sw * 1.6}" stroke-linecap="round"/>`; }   // the window in a door's leaf
   out += '</g>';
   return out;
 }

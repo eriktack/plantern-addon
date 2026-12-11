@@ -59,6 +59,7 @@ export function showOpening() {
     $('oThick').value = f.thickness;
     $('oColorUse').checked = f.colorUse; $('oColor').value = f.color || FITTING_DEFAULTS[o.type]?.color || '#f2f0ea';
     $('oPlace').value = f.placement; $('oShift').value = f.shift; $('oSillDepth').value = f.sillDepth; $('oSillColorUse').checked = f.sillColorUse; $('oSillColor').value = f.sillColor || FITTING_DEFAULTS.sill.color;
+    $('oGlazeCols').value = f.glazeCols; $('oGlazeRows').value = f.glazeRows; $('oGlazeBar').value = f.glazeBar; $('oDoorGlass').value = f.doorGlass; $('oDgFrame').value = f.dgFrame; $('oDgEdge').value = f.dgEdge;
     $('oMeasured').checked = f.measured; $('oErr').textContent = '';
     Ed.openingFormFor = o;
     Ed.openingHeightFrom = null; for (const id of ['oHead', 'oHeight', 'oBelow']) $(id).classList.remove('kept');
@@ -85,6 +86,10 @@ export function showOpeningRows() {
   $('oThickRow').hidden = t === 'passage';
   $('oThickWhat').textContent = t;
   $('oLookBox').hidden = t === 'passage'; $('oSillRow').hidden = t !== 'window'; $('oShiftRow').hidden = t === 'passage'; $('oPlaceWhat').textContent = t;
+  // glazing bars (WG1): a window's glass, or the window in a door (WG2), which a door needs first
+  const dg = t === 'door' && $('oDoorGlass').value !== '';
+  $('oDoorGlassRow').hidden = t !== 'door'; $('oDgFrameRow').hidden = $('oDgEdgeRow').hidden = !dg;
+  $('oGlazeRow').hidden = !(t === 'window' || dg);
 }
 /**
  * The corner an opening's or wall fixture's position is measured from: { key, s, dir, pos, label }
@@ -160,7 +165,7 @@ export function linkOpeningHeights(key) {
   for (const [k, v] of Object.entries(out)) box[k].value = v;
   for (const k of ['head', 'height', 'below']) box[k].classList.toggle('kept', k === Ed.openingHeightFrom);
 }
-const openingForm = () => ({ heightFrom: Ed.openingHeightFrom ?? undefined, name: $('oName').value, type: $('oType').value, offset: $('oOffset').value, width: $('oWidth').value, sill: $('oSill').value, head: $('oHead').value, height: $('oHeight').value, below: $('oBelow').value, defaultState: $('oDefault').value, hinge: $('oHinge').value, swing: $('oSwing').value, opens: $('oType').value === 'door' ? $('oDoorOpens').value : $('oOpens').value, thickness: $('oThick').value, measured: $('oMeasured').checked, colorUse: $('oColorUse').checked, color: $('oColor').value, placement: $('oPlace').value, shift: $('oShift').value, sillDepth: $('oSillDepth').value, sillColorUse: $('oSillColorUse').checked, sillColor: $('oSillColor').value });
+const openingForm = () => ({ heightFrom: Ed.openingHeightFrom ?? undefined, name: $('oName').value, type: $('oType').value, offset: $('oOffset').value, width: $('oWidth').value, sill: $('oSill').value, head: $('oHead').value, height: $('oHeight').value, below: $('oBelow').value, defaultState: $('oDefault').value, hinge: $('oHinge').value, swing: $('oSwing').value, opens: $('oType').value === 'door' ? $('oDoorOpens').value : $('oOpens').value, thickness: $('oThick').value, measured: $('oMeasured').checked, colorUse: $('oColorUse').checked, color: $('oColor').value, placement: $('oPlace').value, shift: $('oShift').value, sillDepth: $('oSillDepth').value, sillColorUse: $('oSillColorUse').checked, sillColor: $('oSillColor').value, glazeCols: $('oGlazeCols').value, glazeRows: $('oGlazeRows').value, glazeBar: $('oGlazeBar').value, doorGlass: $('oDoorGlass').value, dgFrame: $('oDgFrame').value, dgEdge: $('oDgEdge').value });
 
 export function applyOpening() {
   const info = openingInfo(level(), Ed.openingId);

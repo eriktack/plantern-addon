@@ -275,6 +275,9 @@ export function openingToForm(o, top, where = {}) {
     thickness: o.thickness === undefined ? '' : String(o.thickness),
     // how the unit looks (decision 124)
     colorUse: !!o.color, color: o.color ?? '', placement: o.placement ?? '', shift: o.shift === undefined ? '' : String(o.shift), sillDepth: o.sillDepth === undefined ? '' : String(o.sillDepth), sillColorUse: !!o.sillColor, sillColor: o.sillColor ?? '',
+    // glazing bars and a door's window (WG1, WG2)
+    glazeCols: o.glazing?.cols > 1 ? String(o.glazing.cols) : '', glazeRows: o.glazing?.rows > 1 ? String(o.glazing.rows) : '', glazeBar: o.glazing?.bar === undefined ? '' : String(o.glazing.bar),
+    doorGlass: o.doorGlass?.height ?? '', dgFrame: o.doorGlass?.frame === undefined ? '' : String(o.doorGlass.frame), dgEdge: o.doorGlass?.edge === undefined ? '' : String(o.doorGlass.edge),
     // shown in empty fields: clearly a default, not a value
     placeholders: Object.fromEntries(Object.entries({ offset: pos, width: o.width, sill: o.sill, head: o.head, height: o.head - o.sill, below: top - o.head }).map(([k, v]) => [k, `${v} · default`])),
   };
@@ -357,7 +360,26 @@ export function openingPropsFromForm(o, form, top, where = {}) {
       if (t === '') keep('sillDepth', null); else { const v = Number(t); if (Number.isFinite(v)) keep('sillDepth', v); else errors.push(`sillDepth: "${form.sillDepth}" is not a number of mm`); }
       keep('sillColor', form.sillColorUse && t !== '' ? form.sillColor : null);
     } else for (const k of ['sillDepth', 'sillColor']) keep(k, null);
+    // glazing bars (spröjs) and a window in a door's leaf; a form without these fields leaves them as they are
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const opt = (k, label) => { const t = String(form[k] ?? '').trim(); if (t === '') return undefined; const v = Number(t); if (!Number.isFinite(v)) { errors.push(`${label}: "${form[k]}" is not a number`); return undefined; } return v; };
+    if (form.doorGlass !== undefined) {
+      let dg = null;
+      if (type === 'door' && ['half', 'full'].includes(form.doorGlass)) {
+        dg = { height: form.doorGlass }; const fr = opt('dgFrame', 'the window frame'), ed = opt('dgEdge', 'the leaf round the window');
+        if (fr !== undefined) dg.frame = fr; if (ed !== undefined) dg.edge = ed;
+      }
+      if (!same(o.doorGlass, dg)) props.doorGlass = dg;
+    }
+    if (form.glazeCols !== undefined) {
+      let g = null;
+      const glass = type === 'window' || (type === 'door' && ['half', 'full'].includes(form.doorGlass ?? o.doorGlass?.height));
+      const cols = opt('glazeCols', 'panes across') ?? 1, rows = opt('glazeRows', 'panes up') ?? 1, bar = opt('glazeBar', 'bar width');
+      if (glass && (cols > 1 || rows > 1)) { g = { cols, rows }; if (bar !== undefined) g.bar = bar; }
+      if (!same(o.glazing, g)) props.glazing = g;
+    }
   }
+  if (type === 'passage') for (const k of ['glazing', 'doorGlass']) keep(k, null);
   if (type !== 'door' && o.slide !== undefined) props.slide = null;
   if (form.measured) for (const k of openingAssumed(o)) if (props[k] === undefined) props[k] = o[k];
   return { props, errors };

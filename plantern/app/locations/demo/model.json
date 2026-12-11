@@ -441,7 +441,8 @@
           "width": 1400,
           "sill": 900,
           "head": 2100,
-          "opens": "fixed"
+          "opens": "fixed",
+          "glazing": { "cols": 3, "rows": 2 }
         },
         { "id": "o_pass", "wall": "w_k_e", "type": "passage", "offset": 1000, "width": 1800, "sill": 0, "head": 2100 },
         { "id": "o_l_win", "wall": "w_l_e", "type": "window", "offset": 1400, "width": 1200, "sill": 900, "head": 2100 },
@@ -455,7 +456,9 @@
           "sill": 0,
           "head": 2100,
           "hinge": "near",
-          "swing": "right"
+          "swing": "right",
+          "doorGlass": { "height": "half" },
+          "glazing": { "cols": 2, "rows": 2 }
         },
         { "id": "o_passage_1", "wall": "w_k_w", "type": "passage", "offset": 2900, "width": 900, "sill": 0, "head": 2000 },
         {

@@ -8,6 +8,11 @@
 //   shift       mm, signed: moves the unit from that place toward the left face (+) or the right face (−)
 //   sillDepth   (windows) how far the sill board reaches out beyond the wall face on the side the window opens into
 //   sillColor   its colour (default a light stone grey)
+//   glazing     glazing bars (spröjs): { cols, rows, bar? } panes across and up each sash (a window) or the door's glass,
+//               bar mm wide (default 25); cols 2, rows 1 is one upright bar down the middle
+//   doorGlass   (doors) a window in the leaf: { height: "half" | "full", frame?, edge? }: half = glass in the top half, the
+//               bottom half solid; full = a glass door. `edge` mm of leaf round the window (default 100), `frame` mm of frame
+//               round the glass inside it (default 40)
 // `thickness` is the depth of the unit itself (default 70 for a window, 40 for a door; never more than the wall).
 
 import { add, mul } from './vec.js';
@@ -26,6 +31,39 @@ const SILL_OVER = 20;   // mm: how far it reaches past each side of the opening
 const LEAF = { opacity: 0.35, open: false };
 const LEAF_OPEN = { opacity: 0.35, open: true };
 const GAP = 25;         // mm: a sliding door's leaf in front of the face
+export const GLAZING_DEFAULTS = Object.freeze({ bar: 25 });
+export const DOOR_GLASS_DEFAULTS = Object.freeze({ frame: 40, edge: 100 });
+const GLASS = { color: '#9fd3ff', opacity: 0.25 };
+
+/**
+ * The glazing bars over a pane from a to b (along) and z0 to z1 (up): [{ a, b, z0, z1 }], cols − 1 upright bars and rows − 1
+ * across, evenly spaced and each `bar` mm wide, centred on the lines between the panes. None for one pane or no glazing.
+ */
+export function glazingBars(a, b, z0, z1, g) {
+  if (!g) return [];
+  const cols = Math.max(1, Math.floor(g.cols ?? 1)), rows = Math.max(1, Math.floor(g.rows ?? 1)), w = (g.bar ?? GLAZING_DEFAULTS.bar) / 2, out = [];
+  for (let i = 1; i < cols; i++) { const x = a + (b - a) * i / cols; out.push({ a: x - w, b: x + w, z0, z1 }); }
+  for (let j = 1; j < rows; j++) { const z = z0 + (z1 - z0) * j / rows; out.push({ a, b, z0: z - w, z1: z + w }); }
+  return out;
+}
+
+/**
+ * A door leaf W mm wide from z0 to z1, with a window in it (doorGlass), in the leaf's own x (0 to W across it):
+ * { solid: [[x0, x1, za, zb]], frame: [...], glass: [x0, x1, za, zb] | null }. Without doorGlass (or no room for glass) the
+ * whole leaf is solid. Half: the glass's frame from the leaf's middle height to `edge` below its top; full: `edge` all round.
+ */
+export function doorGlassParts(W, z0, z1, dg) {
+  const whole = { solid: [[0, W, z0, z1]], frame: [], glass: null };
+  if (!dg || (dg.height !== 'half' && dg.height !== 'full')) return whole;
+  const e = dg.edge ?? DOOR_GLASS_DEFAULTS.edge, f = dg.frame ?? DOOR_GLASS_DEFAULTS.frame;
+  const x0 = e, x1 = W - e, wb = dg.height === 'half' ? (z0 + z1) / 2 : z0 + e, wt = z1 - e;   // the window, frame included
+  if (x1 - x0 <= 2 * f || wt - wb <= 2 * f) return whole;
+  return {
+    solid: [[0, W, z0, wb], [0, x0, wb, wt], [x1, W, wb, wt], [0, W, wt, z1]],
+    frame: [[x0, x1, wb, wb + f], [x0, x1, wt - f, wt], [x0, x0 + f, wb + f, wt - f], [x1 - f, x1, wb + f, wt - f]],
+    glass: [x0 + f, x1 - f, wb + f, wt - f],
+  };
+}
 
 /** { t0, t1, depth }: the unit's extent across the wall (offsets along the wall's left normal from its reference line). */
 export function unitSpan(w, f, o) {
@@ -61,7 +99,13 @@ export function openingFittings(w, f, o, { open = false } = {}) {
       bar('frame', a, b, st0, st1, z0, z0 + k, color); bar('frame', a, b, st0, st1, z1 - k, z1, color);
       bar('frame', a, a + k, st0, st1, z0 + k, z1 - k, color); bar('frame', b - k, b, st0, st1, z0 + k, z1 - k, color);
     }
-    bar('glass', inner[0], inner[1], tc - 4, tc + 4, sill + FRAME, head - FRAME, '#9fd3ff', { opacity: 0.25 });
+    bar('glass', inner[0], inner[1], tc - 4, tc + 4, sill + FRAME, head - FRAME, GLASS.color, { opacity: GLASS.opacity });
+    if (o.glazing) {                                                                     // glazing bars: a grid in each sash's glass
+      const sashK = o.opens && o.opens !== 'fixed' && o.width > 4 * FRAME && head - sill > 4 * FRAME ? 35 : 0, mid = (s0 + s1) / 2;
+      const panes = two ? [[inner[0], mid - MULLION / 2], [mid + MULLION / 2, inner[1]]] : [inner];
+      const bt0 = tc - u.depth * 0.22, bt1 = tc + u.depth * 0.22;
+      for (const [pa, pb] of panes) for (const g of glazingBars(pa + sashK, pb - sashK, sill + FRAME + sashK, head - FRAME - sashK, o.glazing)) bar('frame', g.a, g.b, bt0, bt1, g.z0, g.z1, color);
+    }
     if (o.sillDepth > 0) {                                                               // the sill board, on the side the window opens into
       const faceT = o.swing === 'left' ? f.offL : -f.offR, inside = o.swing === 'left';
       bar('sill', s0 - SILL_OVER, s1 + SILL_OVER, inside ? u.t0 : Math.min(faceT - o.sillDepth, u.t0), inside ? Math.max(faceT + o.sillDepth, u.t1) : u.t1, sill - 5, sill - 5 + SILL_BOARD, o.sillColor || FITTING_DEFAULTS.sill.color);
@@ -74,13 +118,30 @@ export function openingFittings(w, f, o, { open = false } = {}) {
   bar('frame', s1 - CASING, s1, u.t0, u.t1, sill, head, color);
   bar('frame', s0 + CASING, s1 - CASING, u.t0, u.t1, head - CASING, head, color);
   const a = s0 + CASING, b = s1 - CASING, top = head - CASING;
+  // one leaf W mm wide, as parts in its own x (0 at `from`, along `dir` = +1 / −1) mapped by place(x0, x1) → [s0, s1, t0, t1]:
+  // solid leaf, the glass's frame, the glass and its bars (doorGlass, glazing); a leaf with no window is one solid part
+  const leafParts = (W, place, look) => {
+    const p = doorGlassParts(W, sill, top, o.doorGlass);
+    if (!p.glass) { const [sa, sb, ta, tb] = place(0, W, 1); bar('leaf', sa, sb, ta, tb, sill, top, color, look); return; }
+    // with a window the leaf is in pieces round it: they draw no outline of their own, one unseen box over the whole leaf does
+    // (the open / closed outline, issue #29)
+    for (const [x0, x1, za, zb] of p.solid) { const [sa, sb, ta, tb] = place(x0, x1, 1); bar('leaf', sa, sb, ta, tb, za, zb, color, { ...look, edges: false }); }
+    { const [sa, sb, ta, tb] = place(0, W, 1); bar('leaf', sa, sb, ta, tb, sill, top, color, { ...look, opacity: 0 }); }
+    for (const [x0, x1, za, zb] of p.frame) { const [sa, sb, ta, tb] = place(x0, x1, 1); bar('frame', sa, sb, ta, tb, za, zb, color); }
+    if (p.glass) {
+      const [gx0, gx1, gz0, gz1] = p.glass, [sa, sb, ta, tb] = place(gx0, gx1, 0.2);
+      bar('glass', sa, sb, ta, tb, gz0, gz1, GLASS.color, { opacity: GLASS.opacity });
+      for (const g of glazingBars(gx0, gx1, gz0, gz1, o.glazing)) { const [ba, bb, bta, btb] = place(g.a, g.b, 0.5); bar('frame', ba, bb, bta, btb, g.z0, g.z1, color); }
+    }
+  };
   if (open && isHingedDoor(o)) {
     // an open hinged door: each leaf swung out at 90° from its hinge, into the side it swings to (doorOpen() in model/doors.js),
     // hinged at its frame's face on that side, where the door sits across the wall (decision 320; it was the wall's face)
     const toLeft = o.swing === 'left', face = toLeft ? u.t1 : u.t0, dir = toLeft ? 1 : -1;
     const swung = (hinge, near, width) => {
-      const s = near ? [hinge, hinge + u.depth] : [hinge - u.depth, hinge], t = [face, face + dir * width].sort((p, q) => p - q);
-      bar('leaf', s[0], s[1], t[0], t[1], sill, top, color, LEAF_OPEN);
+      const s = near ? [hinge, hinge + u.depth] : [hinge - u.depth, hinge], mid = (s[0] + s[1]) / 2;
+      // across the swung leaf (x from the hinge's face out), its thickness along the wall; k < 1 a thinner part in its middle
+      leafParts(width, (x0, x1, k) => { const t = [face + dir * x0, face + dir * x1].sort((p, q) => p - q), h = (s[1] - s[0]) * k / 2; return [mid - h, mid + h, t[0], t[1]]; }, LEAF_OPEN);
     };
     if (o.leaves === 2) { const half = (b - a) / 2 - 2; swung(a, true, half); swung(b, false, half); }
     else if (o.hinge === 'far') swung(b, false, b - a);
@@ -92,7 +153,8 @@ export function openingFittings(w, f, o, { open = false } = {}) {
     const toLeft = o.swing === 'left', face = toLeft ? f.offL : -f.offR;
     [l0, l1] = toLeft ? [face + GAP, face + GAP + u.depth] : [face - GAP - u.depth, face - GAP];
   }
-  if (o.leaves === 2) { const m = (a + b) / 2; bar('leaf', a, m - 2, l0, l1, sill, top, color, LEAF); bar('leaf', m + 2, b, l0, l1, sill, top, color, LEAF); }
-  else bar('leaf', a, b, l0, l1, sill, top, color, LEAF);
+  const lm = (l0 + l1) / 2, shut = from => (x0, x1, k) => { const h = (l1 - l0) * k / 2; return [from + x0, from + x1, lm - h, lm + h]; };
+  if (o.leaves === 2) { const m = (a + b) / 2; leafParts(m - 2 - a, shut(a), LEAF); leafParts(b - m - 2, shut(m + 2), LEAF); }
+  else leafParts(b - a, shut(a), LEAF);
   return out;
 }

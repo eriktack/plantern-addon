@@ -12,7 +12,7 @@ import { solidCover } from '../geometry/solids.js';
 import { wallFaceRooms } from '../geometry/paint.js';
 import { collectSnapPoints, collectSnapPointsAround } from '../tools/snap.js';
 import { STAIR_LIMITS, stairOpening, stairSolids, openingRectPoly } from '../geometry/stairs.js';
-import { checkOpening } from './openings.js';
+import { checkOpening, openingWarnings } from './openings.js';
 import { checkFixture } from './fixtures.js';
 import { checkSolid } from './solids.js';
 import { checkAnchors } from './anchors.js';
@@ -233,6 +233,7 @@ export function validateLevel(level, geo, below = true, checks = [], blueprints)
     if (!w) { out.push({ severity: 'error', id: o.id, msg: `opening references missing wall "${o.wall}"` }); continue; }
     if (w.kind === 'virtual') out.push({ severity: 'warn', id: o.id, msg: `opening on virtual wall ${w.id}` });
     for (const e of checkOpening(o, w, level, (level.openings || []).filter(x => x.wall === w.id))) out.push({ severity: 'error', id: o.id, msg: e });
+    for (const e of openingWarnings(o)) out.push({ severity: 'warn', id: o.id, msg: e });
   }
   for (const x of level.objects || []) {
     // a hosted object is on its opening, and checkObject (below) checks that opening; a wall attachment must name a wall

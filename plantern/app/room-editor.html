@@ -483,6 +483,16 @@
       <label id="oShiftRow">± Shift across the wall <small>mm from that place: + toward the left side, − toward the right; empty = 0</small><input id="oShift" inputmode="numeric" placeholder="0" autocomplete="off"></label>
       <div class="grid2">
         <div id="oColorRow"><label class="inl"><input type="checkbox" id="oColorUse"> Colour of its frame</label> <input type="color" id="oColor" value="#f2f0ea"></div>
+        <div id="oDoorGlassRow" class="grid2 span2">
+          <label class="span2">Window in the door <select id="oDoorGlass" data-seg><option value="">none</option><option value="half">upper half</option><option value="full">most of the leaf</option></select></label>
+          <label id="oDgFrameRow">Its frame <small>mm wide round the glass, empty = 40</small><input id="oDgFrame" inputmode="numeric" autocomplete="off" placeholder="40"></label>
+          <label id="oDgEdgeRow">Leaf round it <small>mm of solid leaf at its sides and top, empty = 100</small><input id="oDgEdge" inputmode="numeric" autocomplete="off" placeholder="100"></label>
+        </div>
+        <div id="oGlazeRow" class="grid2 span2">
+          <label>Panes across <small>glazing bars (spröjs): 1 = none</small><input id="oGlazeCols" inputmode="numeric" autocomplete="off" placeholder="1"></label>
+          <label>Panes up <small>1 = none</small><input id="oGlazeRows" inputmode="numeric" autocomplete="off" placeholder="1"></label>
+          <label id="oGlazeBarRow">Bar width <small>mm, empty = 25</small><input id="oGlazeBar" inputmode="numeric" autocomplete="off" placeholder="25"></label>
+        </div>
         <div id="oSillRow" class="grid2 span2">
           <label>Sill board <small>mm out from the wall, empty = none</small><input id="oSillDepth" inputmode="numeric" autocomplete="off"></label>
           <div><label class="inl"><input type="checkbox" id="oSillColorUse"> Its colour</label> <input type="color" id="oSillColor" value="#d8d4cc"></div>

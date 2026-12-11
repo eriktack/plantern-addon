@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.66
+
+- Windows can have glazing bars (panes across and up), and doors a window in the leaf (half or full height), in 3D and the plan; set in the Editor's opening panel
+
 ## 0.8.65
 
 - Safer storage and publishing: settling a git conflict keeps a backup and needs a real conflict; two saves at once are both kept; houses on an offline storage stay on the dashboard; a deleted photo is removed from the dashboard copy; a stuck model build no longer blocks the others
