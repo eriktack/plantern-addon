@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.69
+
+- 3D: no more flicker along the edges of a stair opening that lies against walls
+
 ## 0.8.68
 
 - Plantern answers only from your own network and only by its own addresses (IP, its name, .local, the add-on's ingress), so a web page cannot reach it under another name

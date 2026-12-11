@@ -4,7 +4,7 @@ import { resolveSide } from '../model/materials.js';
 import { solidStretches, solidTop, clipConvex, quadOrder } from './solids.js';
 import { solidCircle } from './circle.js';
 import { wallLookPieces } from './paint.js';
-import { pointInPolygon } from './polygon.js';
+import { pointInPolygon, distToOutline } from './polygon.js';
 import { stairSolids, stairRails } from './stairs.js';
 import { openingFittings } from './fittings.js';
 import { doorOpen } from '../model/doors.js';
@@ -44,6 +44,8 @@ const PAINT = 3;       // mm: the paint skin on a solid's face where a room has 
  * so the lamps under them still show from above; decision 127). A room with its own roof (a sauna, a greenhouse) has no plate
  * from this: its roof closes it (decision 318).
  * `options.roofs`: false leaves out the rooms' roofs (a floor's own view; the Yard view shows them, decision 318).
+ * `options.drawnLevels`: ids of levels drawn in the same place in this build (a stack, not exploded): the steps of their stairs seen
+ * through this floor's openings are left out, as those levels draw them (ticket #13).
  */
 /** A surface material ({ material: id }) as a prism's look: its colour, and its texture laid out along `along` (plan direction). */
 function surface(id, materials, along, fallback) {
@@ -66,6 +68,7 @@ function minusConvex(A, R) {
   });
   return out;
 }
+const centroid = P => [P.reduce((s, p) => s + p[0], 0) / P.length, P.reduce((s, p) => s + p[1], 0) / P.length];
 const planeAt = pc => pc.slope?.top ? (x => { const t = pc.slope.top; return t.a + (t.b - t.a) * ((x[0] - t.origin[0]) * t.u[0] + (x[1] - t.origin[1]) * t.u[1]) / t.L; }) : (() => pc.z1);
 const convex = poly => { let sign = 0; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], c = poly[(i + 2) % poly.length]; const z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]); if (Math.abs(z) < 1e-6) continue; if (sign && Math.sign(z) !== sign) return false; sign = Math.sign(z); } return true; };
 // two convex polygons share some area (not just an edge): A clipped by every edge of B keeps more than a sliver
@@ -174,7 +177,18 @@ export function levelPrisms(level, geo, materials = {}, options = {}) {
     // down the slope) is a slab of its own thickness, not a block reaching down to the house's floor
     const z1 = r.floorOffset ?? 0, slab = r.exterior ? Math.min(ft, 150) : ft, step = Math.abs(z1) <= slab;
     const look = surface(r.floorMaterial, materials, longest(r.polygon), r.floorColor || (r.exterior ? DEFAULT_COLORS.floorExterior : DEFAULT_COLORS.floor));
-    P({ id: r.id, kind: 'floor', poly: r.polygon, z0: step ? Math.min(-slab, z1 - slab) : z1 - slab, z1, ...look, ...(holes.length ? { holes } : {}) });
+    // a hole that reaches the room's edge (a stair opening against a wall) is cut out of the outline, the floor in pieces round it:
+    // as an inner ring touching the outline its edge face lay in the plane of the wall's face, which runs down through the
+    // slab, both facing into the hole, and the two flickered (ticket #13). A hole wholly inside the room stays a ring.
+    const inner = holes.filter(h => h.every(p => pointInPolygon(p, r.polygon) && distToOutline(p, r.polygon) > 1));
+    let pieces = [r.polygon];
+    for (const h of holes) if (!inner.includes(h) && convex(h)) pieces = pieces.flatMap(A => minusConvex(A, h));
+    const rings = holes.filter(h => inner.includes(h) || !convex(h));
+    const z0 = step ? Math.min(-slab, z1 - slab) : z1 - slab;
+    for (const poly of pieces) {
+      const own = rings.filter(h => pointInPolygon(h[0], poly) || pointInPolygon(centroid(h), poly));
+      P({ id: r.id, kind: 'floor', poly, z0, z1, ...look, ...(own.length ? { holes: own } : {}) });
+    }
   }
 
   // ceilings: a room with its own lower ceiling always has its plate (translucent, so it can be seen through from above); with
@@ -216,6 +230,7 @@ export function levelPrisms(level, geo, materials = {}, options = {}) {
   const seen = new Set();
   for (const h of geo.holes || []) {
     if (seen.has(h.id) || !h.layout) continue;
+    if (options.drawnLevels?.has(h.from)) continue;                   // the level the stair starts on is drawn too, in its place: it shows them
     seen.add(h.id);
     // only a bit of them: down to SEEN_BELOW under the slab, the rest is in the dark below
     const lowest = -ft - SEEN_BELOW;

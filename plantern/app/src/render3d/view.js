@@ -553,7 +553,10 @@ export function createView3d(container, hooks = {}) {
     if (!shown.length) { bounds.set(new THREE.Vector3(-2, 0, -2), new THREE.Vector3(2, 1, 2)); resetView(); present(); return; }
     // whatever goes wrong while building, the view is let go again (present): it must not stay waiting, with the note up and no frame drawn
     try {
-      for (const sh of shown) buildLevel(sh.level, sh.geo, sh.lift || 0, sh.shift || [0, 0]);
+      // levels drawn in their own place (not exploded): a level above leaves out the steps it would show of their stairs through its
+      // opening, which they draw themselves (the same faces twice flickered)
+      const inPlace = new Set(shown.filter(sh => !sh.lift && !(sh.shift?.[0] || sh.shift?.[1])).map(sh => sh.level.id));
+      for (const sh of shown) buildLevel(sh.level, sh.geo, sh.lift || 0, sh.shift || [0, 0], inPlace.has(sh.level.id) ? inPlace : null);
       finishBuild(keepView);
       for (const place of placeNow) place();   // after the framing: the default view, the ground and the sun follow the house, not which models had loaded
       perf?.({ type: 'build', n: gen, cause, ms: performance.now() - perfStart, programs: [perfPrograms, renderer.info.programs.length] });
@@ -630,7 +633,7 @@ export function createView3d(container, hooks = {}) {
       });
     }
 
-    function buildLevel(level, geo, lift, shift) {
+    function buildLevel(level, geo, lift, shift, drawnHere = null) {
     const g = new THREE.Group();
     g.name = level.id;
     g.position.y = ((level.elevation || 0) + lift) * MM;
@@ -666,7 +669,7 @@ export function createView3d(container, hooks = {}) {
     }
 
     const objectMeshes = new Map();
-    for (const p of levelPrisms(level, geo, materials, { ceilings, doorStates, roofs })) {
+    for (const p of levelPrisms(level, geo, materials, { ceilings, doorStates, roofs, ...(drawnHere ? { drawnLevels: drawnHere } : {}) })) {
       let geom = p.bar ? barGeometry(THREE, p.bar.a, p.bar.b, p.bar.diameter) : p.ball ? ballGeometry(THREE, p.ball.center, p.ball.diameter) : p.circle ? cylinderGeometry(THREE, p.circle.center, p.circle.diameter / 2, p.z0, p.z1) : prismGeometry(THREE, p.poly, p.z0, p.z1, p.slope, p.holes), mat;
       if (p.sides && !cleanBuild) paintSides(geom, p.sides);
       mat = material(p);
