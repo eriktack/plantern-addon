@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.68
+
+- Plantern answers only from your own network and only by its own addresses (IP, its name, .local, the add-on's ingress), so a web page cannot reach it under another name
+
 ## 0.8.67
 
 - Faster loads: unchanged files are not downloaded again and text is compressed. A click only switches lights, switches, fans and input booleans, in the card too. Changing a Home Assistant address needs the token typed again

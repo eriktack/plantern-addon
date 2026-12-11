@@ -27,6 +27,7 @@ import { createGlbCache, readCacheLimit } from './blueprints/cache.js';
 import { glbApi } from './blueprints/api.js';
 import { libraryApi } from './library/api.js';
 import { terrainApi } from './terrain/api.js';
+import { createHostGuard } from './hosts.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -51,6 +52,7 @@ const send = (res, status, body, headers = {}) => {
 };
 
 const norm = t => String(t).replace(/\r\n/g, '\n');
+const url0 = req => { try { return new URL(req.url, 'http://x'); } catch { return new URL('http://x/'); } };
 
 async function readBody(req) {
   let size = 0; const chunks = [];
@@ -142,12 +144,18 @@ export function createPlanternServer(root, { env = process.env, dataDir = defaul
   const ha = createHaHub({ dataDir, supervisor, log: m => console.log(m), ...(WebSocketImpl ? { WebSocketImpl } : {}), ...(fetchImpl ? { fetchImpl } : {}) });       // Home Assistant connections (tools/ha/)
   const glb = createGlbCache({ dir: path.join(dataDir, 'glb-cache'), limitBytes: () => readCacheLimit(dataDir) });   // built GLBs of placed objects, in the settings folder; limit in settings.json
   registry.ready.catch(e => console.error(`Plantern settings (${dataDir}): ${e.message}`));
+  // RF1 (decision 328): only from your own network, and only by an address this server is known by (tools/hosts.js)
+  const hostGuard = createHostGuard({ hostname: os.hostname(), addon: !!supervisor, dataDir, isLocal: isLocalAddress }), refused = new Set();
   const server = http.createServer(async (req, res) => {
     try {
+      const why = hostGuard(req);
+      if (why) {
+        const key = `${req.socket.remoteAddress} ${req.headers.host}`;
+        if (!refused.has(key) && refused.size < 100) { refused.add(key); console.log(`Plantern refused a request from ${req.socket.remoteAddress} to "${req.headers.host}": ${why}`); }
+        return send(res, 403, url0(req).pathname.startsWith('/api/') ? { error: why } : why, url0(req).pathname.startsWith('/api/') ? {} : { 'Content-Type': 'text/plain; charset=utf-8' });
+      }
       const url = new URL(req.url, 'http://x');
       if (url.pathname === '/api/info' && req.method === 'GET') return send(res, 200, { plantern: true, save: true, stores: true, addon: !!supervisor, host: os.hostname(), builtinConnection: ha.builtin ?? null });
-      // houses, storages and the folder browser: your own network only (like saving)
-      if (url.pathname.startsWith('/api/') && !isLocalAddress(req.socket.remoteAddress)) return send(res, 403, { error: 'only from your own network' });
       if (await haApi(ha, req, res, url, { json: send, readJsonBody, writeGuard, registry })) return;
       if (await glbApi(glb, registry, req, res, url)) return;
       if (await libraryApi(req, res, url, { addon: !!supervisor })) return;
