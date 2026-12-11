@@ -15,6 +15,7 @@ import http from 'node:http';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { gzipSync } from 'node:zlib';
 import { checkWritablePath } from '../src/model/save.js';
 import { formatJson } from '../src/model/format.js';
 import { Registry } from './store/registry.js';
@@ -98,9 +99,36 @@ async function handleStatic(root, req, res) {
     let target = file;
     // clean URLs: /wizard → wizard.html (old links and bookmarks keep working)
     if (!path.extname(file) && !(await fs.stat(file).then(s => s.isFile(), () => false))) target = file + '.html';
-    const data = await fs.readFile(target);
-    send(res, 200, data, { 'Content-Type': MIME[path.extname(target).toLowerCase()] || 'application/octet-stream' });
+    const st = await fs.stat(target);
+    if (!st.isFile()) throw new Error('not a file');
+    // decision 327 (RF4): the browser keeps the file and asks each time whether it changed (an edited file still shows at
+    // once), answered 304 while size and time are the same; text is sent gzipped when the browser takes it (HA's ingress
+    // strips Accept-Encoding and compresses at its own border, so there only the 304s count)
+    const ext = path.extname(target).toLowerCase(), etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache', ETag: etag, Vary: 'Accept-Encoding' };
+    if (fresh(req.headers['if-none-match'], etag)) { res.writeHead(304, headers); return res.end(); }
+    let data = await fs.readFile(target);
+    if (COMPRESS.has(ext) && data.length > 1024 && /\bgzip\b/i.test(req.headers['accept-encoding'] || '')) {
+      data = gzipped(target, etag, data); headers['Content-Encoding'] = 'gzip';
+    }
+    headers['Content-Length'] = data.length;
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : data);
   } catch { send(res, 404, 'not found'); }
+}
+
+const COMPRESS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.md']);
+/** Whether an If-None-Match header names this ETag (a list, weak or strong, or *). */
+export const fresh = (header, etag) => !!header && (header.trim() === '*' || header.split(',').some(t => t.trim().replace(/^W\//, '') === etag.replace(/^W\//, '')));
+// gzipped files by path, kept while their ETag is the same; at most GZ_MAX of them (the oldest goes first)
+const gzCache = new Map(), GZ_MAX = 400;
+function gzipped(file, etag, data) {
+  const hit = gzCache.get(file);
+  if (hit?.etag === etag) return hit.data;
+  const out = gzipSync(data, { level: 6 });
+  gzCache.delete(file); gzCache.set(file, { etag, data: out });
+  if (gzCache.size > GZ_MAX) gzCache.delete(gzCache.keys().next().value);
+  return out;
 }
 
 /**

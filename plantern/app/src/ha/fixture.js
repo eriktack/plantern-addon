@@ -2,6 +2,7 @@
 // the viewer (src/app.js) and the Lovelace card (src/card/), so both behave the same.
 
 import { appearance } from './appearance.js';
+import { isCallable, CALLABLE } from './callable.js';
 
 const STATIC_LOOK = { available: true, on: false, brightness: 0, rgb: [255, 214, 170] };
 
@@ -48,17 +49,19 @@ export const previewLook = (on, look) => appearance({ state: on ? 'on' : 'off', 
 /**
  * The service calls a click on a fixture makes: { calls: [{ domain, service, target: { entity_id } }] } or
  * { error } with a message for the person. A bound entity is toggled; a switch with `controls` turns all the
- * controlled entities off when any is on, else on (one call per domain).
+ * controlled entities off when any is on, else on (one call per domain). Only the domains in callable.js are ever
+ * called (RF3): a binding to anything else gives an error, a switch's controlled entities outside them are left out.
  */
 export function toggleCalls(bindings, getState, fx) {
   const b = bindings?.[fx.id];
   if (b?.entity) {
     const s = getState(b.entity);
+    if (!isCallable(b.entity)) return { error: `${b.entity}: a click only switches ${CALLABLE.join(', ')}` };
     if (!s || s.state === 'unavailable') return { error: `${b.entity} is ${s ? 'unavailable' : 'missing in HA'}` };
     return { calls: [{ domain: b.entity.split('.')[0], service: 'toggle', target: { entity_id: b.entity } }] };
   }
   if (b?.controls?.length) {
-    const ents = b.controls.map(id => bindings[id]?.entity).filter(e => e && getState(e));
+    const ents = b.controls.map(id => bindings[id]?.entity).filter(e => e && isCallable(e) && getState(e));
     if (!ents.length) return { error: `${fx.id}: none of the controlled fixtures has an available entity` };
     const anyOn = ents.some(e => getState(e).state === 'on');
     const byDomain = new Map();

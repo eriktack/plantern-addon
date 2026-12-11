@@ -3,9 +3,9 @@
 // leaves the server (responses say only tokenSet). One bridge per connection, opened when first
 // needed and kept open (tools/ha/bridge.js).
 //   GET    /api/ha/connections              → { connections: [{ name, url, tokenSet, status, version }] }
-//   PUT    /api/ha/connections/:name        { url, token? } (token omitted = keep the stored one)
+//   PUT    /api/ha/connections/:name        { url, token? } (token omitted = keep the stored one, only for the stored address: RF2)
 //   DELETE /api/ha/connections/:name
-//   POST   /api/ha/connections/:name/test   { url?, token? } → { ok, version, entities } | { ok: false, error }
+//   POST   /api/ha/connections/:name/test   { url?, token? } → { ok, version, entities } | { ok: false, error } (the stored token only with the stored address)
 //   POST   /api/ha/connections/:name/rename { to, houses? } → { name, houses: [ids changed], failed: [{ id, error }] }
 //   GET    /api/ha/:name/states[?entities=a,b] → { status, states: [HA state objects] } (connects on first use)
 //   POST   /api/ha/:name/call               { domain, service, data?, target? } (only the domains the pages use)
@@ -17,12 +17,16 @@ import { EventEmitter } from 'node:events';
 import { promises as fs, readFileSync } from 'node:fs';
 import { loadSecrets, updateSecrets, writeAtomic, redact } from '../store/settings.js';
 import { createHaBridge, connectWithin } from './bridge.js';
+import { CALLABLE } from '../../src/ha/callable.js';
 
 const NAME = /^[a-z0-9_]{1,40}$/;
 const URL_OK = /^(https?|wss?):\/\/[^\s]+$/i;
 const key = name => `ha:${name}`;
-/** Service domains a page may call (toggling lamps and switches). */
-export const CALLABLE = ['light', 'switch', 'fan', 'input_boolean'];
+const bare = u => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
+/** The stored token goes only to the stored address (decision 327, RF2): another address needs the token typed again. */
+const ANOTHER_ADDRESS = 'the address changed: type the long-lived access token again (the stored one is only sent to the stored address)';
+/** Service domains a page may call (toggling lamps and switches): one list with the pages (src/ha/callable.js, RF3). */
+export { CALLABLE };
 
 /** The add-on's own connection: HA's Supervisor proxy, signed in with SUPERVISOR_TOKEN (never stored or shown). Its name is an add-on option (connection_name). */
 export const BUILTIN = 'home_assistant';
@@ -70,7 +74,8 @@ export function createHaHub({ dataDir, WebSocketImpl = globalThis.WebSocket, fet
     guardBuiltin(name);
     if (!NAME.test(name || '') || name === 'connections') throw Object.assign(new Error('a connection name: lowercase letters, digits and _'), { status: 400 });
     if (!URL_OK.test(url || '')) throw Object.assign(new Error('the address must start with http://, https://, ws:// or wss://'), { status: 400 });
-    const conf = await read();
+    const conf = await read(), before = conf.connections?.[name]?.url;
+    if (!token && before && bare(before) !== bare(url) && (await loadSecrets(dataDir))[key(name)]?.token) throw Object.assign(new Error(ANOTHER_ADDRESS), { status: 400 });
     conf.connections = { ...(conf.connections || {}), [name]: { url: url.replace(/\/+$/, '') } };
     await write(conf);
     if (token) await updateSecrets(dataDir, s => { s[key(name)] = { token: String(token) }; });
@@ -131,6 +136,8 @@ export function createHaHub({ dataDir, WebSocketImpl = globalThis.WebSocket, fet
   hub.test = async (name, { url, token } = {}) => {
     guardBuiltin(name);
     const c = (await read()).connections?.[name], secrets = await loadSecrets(dataDir);
+    if (url && !token && c?.url && bare(url) !== bare(c.url) && secrets[key(name)]?.token) return { ok: false, error: ANOTHER_ADDRESS };
+    if (url && !token && !c?.url) return { ok: false, error: 'give the address and a long-lived access token' };
     url ||= c?.url; token ||= secrets[key(name)]?.token;
     if (!url || !token) return { ok: false, error: 'give the address and a long-lived access token' };
     let b;

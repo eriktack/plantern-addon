@@ -2,6 +2,7 @@
 // (highest first) and the room its first lamp stands in, each with a name a person reads (UX29). Pure: the page draws it.
 
 import { isDevice } from '../model/devices.js';
+import { isCallable } from './callable.js';
 import { fallbackName } from '../model/names.js';
 import { pointInPolygon, distToOutline } from '../geometry/polygon.js';
 
@@ -49,11 +50,10 @@ export function lampGroups(model, bindings, posOf = (lv, x) => x.pos ?? null, ob
   return [...groups.values()].sort((a, b) => rank(a) - rank(b) || String(a.room?.name ?? '~').localeCompare(String(b.room?.name ?? '~')));
 }
 
-const CONTROLLABLE = new Set(['light', 'switch', 'fan', 'input_boolean']);
 const OPENINGS = new Set(['door', 'window', 'opening', 'garage_door']);
 
 /** Whether the viewer can switch this entity (the services Plantern's server calls); sensors and locks are only shown. */
-export const isControllable = id => CONTROLLABLE.has(String(id).split('.')[0]);
+export const isControllable = isCallable;
 
 /**
  * What a read-only entity (a sensor, a lock) shows instead of a switch: { text, tone } with tone `on`, `off`, `warn` or `missing`, or null when

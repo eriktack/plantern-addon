@@ -93,7 +93,7 @@ function openForm(c) {
   f.innerHTML = `<div class="title">${c ? `Change ${esc(c.name)}` : 'New Home Assistant connection'}</div>
     <label class="f">Name <small>lowercase, e.g. ha_home; houses refer to it</small><input id="haName" value="${esc(c?.name || '')}"${c ? ' readonly' : ''} autocomplete="off"></label>
     <label class="f">Address <small>as you open Home Assistant from this computer</small><input id="haUrl" value="${esc(c?.url || '')}" placeholder="http://homeassistant.local:8123" autocomplete="off"></label>
-    <label class="f">Long-lived access token <small>${c?.tokenSet ? 'leave empty to keep the one stored' : 'in Home Assistant: your profile → Security → Long-lived access tokens → Create token'}</small><input id="haToken" type="password" autocomplete="off"></label>
+    <label class="f">Long-lived access token <small>${c?.tokenSet ? 'leave empty to keep the one stored (only while the address stays the same)' : 'in Home Assistant: your profile → Security → Long-lived access tokens → Create token'}</small><input id="haToken" type="password" autocomplete="off"></label>
     <div class="btns" style="margin-top:8px"><button id="haTest">Test</button><button id="haSave" class="go">Save</button><button id="haCancel" class="quiet">Cancel</button></div>`;
   const form = () => ({ url: $('haUrl').value.trim(), ...($('haToken').value.trim() ? { token: $('haToken').value.trim() } : {}) });
   const name = () => $('haName').value.trim();

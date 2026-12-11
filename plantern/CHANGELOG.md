@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.67
+
+- Faster loads: unchanged files are not downloaded again and text is compressed. A click only switches lights, switches, fans and input booleans, in the card too. Changing a Home Assistant address needs the token typed again
+
 ## 0.8.66
 
 - Windows can have glazing bars (panes across and up), and doors a window in the leaf (half or full height), in 3D and the plan; set in the Editor's opening panel
