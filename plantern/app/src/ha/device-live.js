@@ -7,6 +7,8 @@
 
 import { deviceStatus } from './device-info.js';
 import { pointInPolygon } from '../geometry/polygon.js';
+import { wifiInputs } from '../model/wifi.js';
+import { northAngleOf } from '../model/orientation.js';
 
 const ALARM = new Set(['on', 'detected', 'smoke', 'alarm', 'emergency', 'problem']);
 
@@ -66,4 +68,38 @@ export function climateText(c) {
   if (c.temperature !== null) parts.push(`${c.temperature.toFixed(1)}°`);
   if (c.humidity !== null) parts.push(`${Math.round(c.humidity)} %`);
   return parts.join(' · ');
+}
+
+/**
+ * What the plan's drawDevices() is given, for the viewer and the card alike (DV20): the layer steps, the device states and the
+ * room climate, and the Wi-Fi estimate when that layer shows its coverage. `level` is the level as drawn (the house part of the
+ * ground floor), `levelId` the model's level; `allGeos` every level's geometry (the Wi-Fi of the floors above and below counts).
+ * `always` (default alwaysShown): what shows with its layer off; the card passes smokeAlarm when it has no `devices:` of its own.
+ */
+export function devicesDrawn({ model, level, levelId = level?.id, geo, allGeos, settings, bindings = {}, getState, layers, band = '2.4', focus = null, status = null, always = alwaysShown }) {
+  let wifi = layers.wifi === 'coverage' && levelId ? wifiInputs(model, levelId, allGeos, settings, band) : null;
+  if (wifi && wifi.aps.some(a => a.id === focus)) wifi = { ...wifi, aps: wifi.aps.filter(a => a.id === focus) };   // one access point in focus: its own reach
+  const climate = layers.climate !== 'off' && level && geo ? roomClimate(level, bindings, getState, fx => geo.fixturePos(fx)) : [];
+  return {
+    layers, northAngle: northAngleOf(model), status: status || (fx => deviceStatus(fx, bindings[fx.id], getState)), focus,
+    always: fx => always(fx, bindings[fx.id], getState), alarm: fx => smokeAlarm(fx, bindings[fx.id], getState), playing: fx => speakerState(fx, bindings[fx.id], getState),
+    climate, ...(wifi ? { wifi } : {}),
+  };
+}
+
+/**
+ * A key of what the devices show (alarm, playing, online and, with `climate`, each room's text): the card draws its plans again
+ * only when it changes, not on every state Home Assistant sends (a temperature to the hundredth, a battery level). `geoOf(levelId)`.
+ */
+export function deviceKey(model, bindings, getState, { climate = false, geoOf = null } = {}) {
+  const parts = [];
+  for (const lv of model?.levels || []) {
+    for (const fx of lv.fixtures || []) {
+      if (!['camera', 'ap', 'device'].includes(fx.kind)) continue;
+      const b = bindings?.[fx.id];
+      parts.push(`${fx.id}:${smokeAlarm(fx, b, getState) ? 'A' : ''}${speakerState(fx, b, getState) ?? ''}:${deviceStatus(fx, b, getState)}`);
+    }
+    if (climate && geoOf) for (const c of roomClimate(lv, bindings, getState, fx => geoOf(lv.id)?.fixturePos(fx))) parts.push(`${c.room.id}=${climateText(c)}`);
+  }
+  return parts.join('|');
 }

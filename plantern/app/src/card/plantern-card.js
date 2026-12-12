@@ -27,7 +27,7 @@ import { shadowLevel, SHADOW_COUNT, SHADOW_LEVELS, SHADOW_LABEL } from '../model
 import { lightFor, lightPercents, LIGHT_MODES, LIGHT_LABELS } from '../model/light.js';
 import { houseDaylight } from '../geometry/sun.js';
 import { createDualSlider } from '../dual-slider.js';
-import { buildModelGeometry, buildLevelGeometry } from '../geometry/level.js';
+import { buildModelGeometry, buildLevelGeometry, occluders } from '../geometry/level.js';
 import { addLitLamps } from '../model/lit.js';
 import { resolveSettings } from '../model/settings.js';
 import { createPlanView } from '../render2d/plan.js';
@@ -40,6 +40,10 @@ import { coalesce } from '../coalesce.js';
 import { createFloorSwitch, showFloorSwitch } from '../floor-switch.js';
 import { materialTable, setDesignLibrary, setLibraryTextureBase } from '../model/materials.js';
 import { placedUnderlays } from '../model/underlays.js';
+import { devicesDrawn, smokeAlarm, alwaysShown, deviceKey } from '../ha/device-live.js';
+import { normalizeLayers, layerOf } from '../model/device-layers.js';
+import { deviceScene } from '../geometry/device3d.js';
+import { deviceEntities } from '../ha/device-info.js';
 import { yardLevelId, roofsAbove } from '../model/yard.js';
 import { houseOnly } from '../model/house-part.js';
 
@@ -280,6 +284,16 @@ class PlanternCard extends HTMLElement {
         shadows: SHADOW_COUNT[shadowLevel(resolveSettings(loc, first).render3d, deviceKind(), cfg.shadows)],   // with the build: the number of shadows is part of every shader
         // the photo under the plan (underlay: true), on the lowest floor shown and on the yard's ground (decision 331)
         underlays: cfg.underlay ? Object.fromEntries(levels.map(st => [st.level.id, placedUnderlays(model, st.level.id, geos.get(st.level.id)).map(u => ({ ...u, href: baseUrl + u.file }))])) : null });
+      devices3d();
+    };
+    // the devices of the floor in 3D (DV19), with the card's layers (`devices:`); without them only a smoke alarm shows
+    const devices3d = () => {
+      const first = entryLevel(shown()[0]);
+      if (!view3d || !first) return;
+      const geo = geos.get(first.id), s = resolveSettings(loc, first), cut = s.cutPlane ?? 1200;
+      const drawn = devicesDrawn({ model, level: first, geo, allGeos: geos, settings: s, bindings, getState, layers: normalizeLayers(cfg.devices), band: cfg.wifi_band || '2.4', always: cfg.devices ? alwaysShown : smokeAlarm });
+      const scene = deviceScene(first, geo, drawn, { occ: occluders(geo, { cutPlane: cut, doorStates: doorStates(model, bindings, getState) }), occCamera: occluders(geo, { cutPlane: cut, doorStates: doorStates(model, bindings, getState), leaves: false }), ceiling: first.ceilingHeight ?? 2500 });
+      view3d.setDevices([{ levelId: first.id, scene }]);
     };
 
     // the 3D light (decision 283): the card's mode and range, with the sun at the house; the sun moves, so it is worked out again
@@ -311,13 +325,16 @@ class PlanternCard extends HTMLElement {
           if (t?.toggle) hooks.onFixtureClick(t.toggle); else if (t?.card) { roomCard.view = view; roomCard.open(room, t.card, ev); }
         } });   // the page keeps its scroll; only taps on lamps and switches act
         const underlays = cfg.underlay && l ? placedUnderlays(model, l.id, geos.get(l.id)).map(u => ({ ...u, href: baseUrl + u.file })) : [];   // the house's photo under the plan (underlay: true)
+        // the device layers the card's `devices:` turns on (DV20); without it a smoke alarm still shows, nothing else (decision 333)
+        const devicesFor = (lv, geo) => devicesDrawn({ model, level: lv, levelId: l?.id, geo, allGeos: geos, settings: resolveSettings(loc, l), bindings, getState, layers: normalizeLayers(cfg.devices), band: cfg.wifi_band || '2.4', always: cfg.devices ? alwaysShown : smokeAlarm });
         if (e?.yard) {
           // the Yard view (Y12): the ground floor with everything on it, the yard at full strength, the roofs of the floors above, framed to the whole yard
-          view.render({ level: l, geo: geos.get(l.id), settings: resolveSettings(loc, l), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), underlays, yard: model.yard, yardView: true, roofs: roofsAbove(model, l) });
+          view.render({ level: l, geo: geos.get(l.id), settings: resolveSettings(loc, l), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), underlays, yard: model.yard, yardView: true, roofs: roofsAbove(model, l), devices: l ? devicesFor(l, geos.get(l.id)) : null });
         } else {
           // the ground floor shows the house only, as in the viewer (decision 314)
           const hv = l && model.yard?.boundary && l.id === yardLevelId(model) ? houseOnly(l, geos.get(l.id)) : l;
-          view.render({ level: hv, geo: hv && (hv === l ? geos.get(l.id) : buildLevelGeometry(hv)), settings: resolveSettings(loc, l), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), underlays, yard: null });
+          const hgeo = hv && (hv === l ? geos.get(l.id) : buildLevelGeometry(hv));
+          view.render({ level: hv, geo: hgeo, settings: resolveSettings(loc, l), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), underlays, yard: null, devices: hv ? devicesFor(hv, hgeo) : null });
         }
         this._plans.push({ entry: e, level: l, svg, view });
         this._ro?.observe(svg);
@@ -436,7 +453,13 @@ class PlanternCard extends HTMLElement {
     // a door sensor changed (or its state arrived after the first drawing): the plans and the 3D view are drawn again with the leaf and the light
     // as they are now. The 3D camera stays where it was (a build frames the house again).
     const doorSensors = doorEntities(model, bindings);
+    // a device's state (an alarm, a speaker, a room's temperature, a camera going offline) redraws the plans, once after a quiet moment (DV20)
+    const deviceSensors = new Set(model.levels.flatMap(lv => (lv.fixtures || []).filter(fx => layerOf(fx)).flatMap(fx => deviceEntities(bindings[fx.id]))));
+    const devicesNow = () => deviceKey(model, bindings, getState, { climate: !!cfg.devices?.climate, geoOf: id => geos.get(id) });
+    let drawnDevices = devicesNow();
+    const plansAfterDevices = coalesce(() => { const k = devicesNow(); if (k !== drawnDevices) { drawnDevices = k; renderPlans({ with3d: false }); devices3d(); } });
     ha.subscribe(id => {
+      if (deviceSensors.has(id)) plansAfterDevices();
       if (doorSensors.has(id) && doorKey() !== drawnDoors) {
         const cam = view3d?.getCamera?.();
         renderPlans();

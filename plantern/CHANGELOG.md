@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.73
+
+- Devices in 3D and in the card: markers, camera views, Bluetooth and Wi-Fi coverage; the card's devices: and wifi_band options; smoke alarms always shown
+
 ## 0.8.72
 
 - Review clean-ups: house blueprints with a part that has no group, a move beyond 5000 mm or a fractional count are refused with the reason; a broken house file names itself; small fixes in the Settings page and the Editor

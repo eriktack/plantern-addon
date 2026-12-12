@@ -19,6 +19,8 @@ import { DEFAULT_NIGHT_LIGHT } from '../model/night.js';
 import { assetPlacement } from '../model/assets.js';
 import { textureUrl, resolveSide } from '../model/materials.js';
 import { isDevice } from '../model/devices.js';
+import { DARK_PALETTE } from '../render2d/palette.js';
+import { triangulate } from '../geometry/polygon.js';
 import { birdCamera, clampAngle, iconSize, ICON_HIT } from './birdseye.js';
 import { roomAt, roomWash, washColour } from '../ha/room-light.js';
 
@@ -347,6 +349,60 @@ export function createView3d(container, hooks = {}) {
       photos.get(u.id).push(m);
     }
   }
+  // ---- the devices (docs/plans/devices.md DV19, decision 333; src/geometry/device3d.js) ----
+  let deviceGroups = [];
+  /**
+   * The devices of the shown floors, without a build: [{ levelId, scene }] (deviceScene()). A marker per device in its layer's
+   * colour (a red halo in alarm, a ring while a speaker plays, grey when offline), a camera's view as a see-through volume,
+   * a Bluetooth reach and the Wi-Fi estimate flat at table height. Not clicked: the plan's popover is the place for a device.
+   */
+  function setDevices(list) {
+    for (const g of deviceGroups) { g.parent?.remove(g); g.traverse(x => [].concat(x.material || []).forEach(m => m.map?.dispose())); release(g); }   // nothing draws them once removed: given back now (the Wi-Fi image too)
+    deviceGroups = [];
+    const colour = id => new THREE.Color(DARK_PALETTE.deviceLayer[id] || DARK_PALETTE.deviceLayer.other);
+    const see = (c, opacity) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
+    for (const { levelId, scene: s } of list || []) {
+      const host = root.children.find(c => c.name === levelId);
+      if (!host || !s) continue;
+      const g = new THREE.Group(); g.name = 'devices';
+      for (const m of s.markers) {
+        const at = new THREE.Vector3(...toThree([m.pos[0], m.pos[1]], m.pos[2]));
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshBasicMaterial({ color: m.offline ? 0x8a8f98 : colour(m.layer) }));
+        dot.position.copy(at); dot.name = `${m.id}:device`; g.add(dot);
+        const halo = (r, c, o) => { const h = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), see(c, o)); h.position.copy(at); g.add(h); };
+        if (m.alarm) halo(0.32, 0xff3b3b, 0.35);
+        else if (m.offline) halo(0.2, 0xff3b3b, 0.3);
+        else if (m.playing === 'playing') halo(0.22, colour(m.layer), 0.3);
+      }
+      for (const c of s.cones) {
+        const pos = new Float32Array(c.positions.length * 3), idx = [];
+        c.positions.forEach((p, i) => pos.set(toThree([p[0], p[1]], p[2]), i * 3));
+        for (const t of c.triangles) idx.push(...t);
+        const geom = new THREE.BufferGeometry(); geom.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geom.setIndex(idx);
+        const m = new THREE.Mesh(geom, see(colour(c.layer), 0.14)); m.name = `${c.id}:view`; m.renderOrder = 2; g.add(m);
+      }
+      for (const a of s.areas) {
+        const tris = triangulate(a.polygon), pos = new Float32Array(tris.length * 9);
+        tris.forEach((t, i) => t.forEach((p, k) => pos.set(toThree(p, a.z), (i * 3 + k) * 3)));
+        const geom = new THREE.BufferGeometry(); geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        const m = new THREE.Mesh(geom, see(colour(a.layer), 0.18)); m.name = `${a.id}:reach`; m.renderOrder = 2; g.add(m);
+      }
+      if (s.wifi) {
+        const w = s.wifi, P = DARK_PALETTE.wifi, rgb = [null, P.weak, P.fair, P.good].map(h => h && new THREE.Color(h));
+        const data = new Uint8Array(w.cols * w.rows * 4);
+        for (let i = 0; i < w.steps.length; i++) { const c = rgb[w.steps[i]]; if (!c) continue; data.set([c.r * 255, c.g * 255, c.b * 255, 255 * 0.45], i * 4); }   // row 0 is the south edge, as v = 0
+        const tex = new THREE.DataTexture(data, w.cols, w.rows, THREE.RGBAFormat); tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(w.cols * w.cell * MM, w.rows * w.cell * MM), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+        plane.rotation.x = -Math.PI / 2;
+        plane.position.set(...toThree([w.x0 + w.cols * w.cell / 2, w.y0 + w.rows * w.cell / 2], w.z));
+        plane.name = 'wifi:estimate'; plane.renderOrder = 1; g.add(plane);
+      }
+      g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+      host.add(g); deviceGroups.push(g);
+    }
+    renderSoon();
+  }
+
   /** How the photos show, without a build: [{ id, opacity, on }]. */
   function setUnderlays(list) {
     for (const u of list || []) for (const m of photos.get(u.id) || []) { m.visible = u.on !== false; if (u.opacity != null) m.material.opacity = u.opacity; }
@@ -573,7 +629,8 @@ export function createView3d(container, hooks = {}) {
     washes.clear(); lampRoom.clear(); cleanApps.clear();
     for (const i of icons.values()) i.tex.dispose();
     icons.clear();
-    photos.clear(); pendingPhotos = [];
+    for (const g of deviceGroups) g.traverse(x => [].concat(x.material || []).forEach(m => m.map?.dispose()));
+    photos.clear(); pendingPhotos = []; deviceGroups = [];
     pickables = [];
     maskInput.length = 0;
   }
@@ -748,7 +805,7 @@ export function createView3d(container, hooks = {}) {
       if (fx.kind === 'strip') { addStrip(fx, geo, level, g, fixtureLabel); continue; }
       const at = new THREE.Vector3(...toThree(pos, geo.fixtureZ(fx) ?? (fx.kind === 'lamp' ? level.ceilingHeight - 100 : 1100)));
       if (fx.kind === 'lamp') {
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), new THREE.MeshStandardMaterial({ color: 0x444444, emissive: 0x000000 }));
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshStandardMaterial({ color: 0x444444, emissive: 0x000000 }));
         bulb.position.copy(at);
         bulb.name = fx.id;
         bulb.userData = { fixture: fx, label: fixtureLabel(fx) };
@@ -1170,5 +1227,5 @@ export function createView3d(container, hooks = {}) {
   }
 
   setDaylight(false);
-  return { build, setFixture, setUnderlays, setBirdseye, isBirdseye: () => bird !== null, setShadows, setNightLight, setSunlight, setLight, setDaylight, setBackground, setProjection, resetView, frame, getCamera, setCamera, render, dispose, root, isDaylight: () => daylight };
+  return { build, setFixture, setUnderlays, setDevices, setBirdseye, isBirdseye: () => bird !== null, setShadows, setNightLight, setSunlight, setLight, setDaylight, setBackground, setProjection, resetView, frame, getCamera, setCamera, render, dispose, root, isDaylight: () => daylight };
 }

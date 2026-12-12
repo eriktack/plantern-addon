@@ -8,5 +8,5 @@
     "test": "node --test --test-timeout=180000",
     "release": "node tools/release.js"
   },
-  "version": "0.8.72"
+  "version": "0.8.73"
 }

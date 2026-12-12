@@ -5,6 +5,7 @@ import { levelStack, STACK_MODES } from '../geometry/stack.js';
 import { SHADOW_LEVELS } from '../model/shadows.js';
 import { LIGHT_MODES, cleanLightMode, configPercent } from '../model/light.js';
 import { yardLevelId, yardName } from '../model/yard.js';
+import { DEVICE_LAYERS } from '../model/device-layers.js';
 
 export const STACK_CHOICES = STACK_MODES;
 
@@ -16,6 +17,31 @@ export const CARD_VIEWS = ['2d', '3d', 'birdseye'];
 export const CARD_BACKGROUNDS = ['dark', 'card', 'transparent'];
 /** normal: the plan as the viewer draws it; clean: the clean plan for a wall display (docs/plans/clean-plan.md, decision 322). */
 export const CARD_STYLES = ['normal', 'clean'];
+
+/**
+ * The card's `devices:` (docs/plans/devices.md DV20): which device layers it shows and how, as the viewer's Devices panel does.
+ * A map `{ cameras: icons, wifi: coverage }`, or a list `[cameras, smoke]` / `"cameras, smoke"` (icons; `wifi:coverage` for
+ * coverage). Returns { layer: 'icons' | 'coverage' } with only the layers on, or undefined for none; throws a message for a
+ * layer or step that does not exist, coverage on a layer without one, or coverage on two layers (one at a time, V3).
+ */
+export function cardDevices(value) {
+  if (value === undefined || value === null || value === '' || value === false) return undefined;
+  const pairs = Array.isArray(value) || typeof value === 'string'
+    ? (Array.isArray(value) ? value : value.split(',')).map(x => String(x).trim()).filter(Boolean).map(x => { const [id, step = 'icons'] = x.split(':').map(s => s.trim().toLowerCase()); return [id, step]; })
+    : typeof value === 'object' ? Object.entries(value).map(([id, step]) => [String(id).trim().toLowerCase(), String(step ?? 'icons').trim().toLowerCase()]) : null;
+  if (!pairs) throw new Error('devices is a list of layers (cameras, wifi, zigbee, bluetooth, smoke, climate, speakers, other) or a map of layer: icons / coverage.');
+  const out = {};
+  for (const [id, step] of pairs) {
+    const layer = DEVICE_LAYERS.find(l => l.id === id);
+    if (!layer) throw new Error(`devices: "${id}" is not a layer (${DEVICE_LAYERS.map(l => l.id).join(', ')}).`);
+    if (!['off', 'icons', 'coverage'].includes(step)) throw new Error(`devices: ${id} is off, icons or coverage, not "${step}".`);
+    if (step === 'coverage' && !layer.coverage) throw new Error(`devices: ${id} has no coverage to show; use icons.`);
+    if (step !== 'off') out[id] = step;
+  }
+  const covered = Object.keys(out).filter(id => out[id] === 'coverage');
+  if (covered.length > 1) throw new Error(`devices: only one layer shows its coverage at a time, not ${covered.join(' and ')}.`);
+  return Object.keys(out).length ? out : undefined;
+}
 
 /** Check a card config { location, level?, levels?, cycle?, title?, height?, view?, background? }; returns the cleaned config or throws a message for the dashboard editor. */
 export function cardConfig(config) {
@@ -50,6 +76,9 @@ export function cardConfig(config) {
   // yard: false leaves the Yard view out of the floor switch (docs/archive/2026-12-07-yard-plan.md Y12); it is there by default when the house has a yard
   const yard = config.yard === undefined || config.yard === '' || config.yard === null ? undefined : config.yard === true || String(config.yard).toLowerCase() === 'true' ? true : config.yard === false || String(config.yard).toLowerCase() === 'false' ? false : null;
   if (yard === null) throw new Error(`yard is true or false, not "${config.yard}".`);
+  const devices = cardDevices(config.devices);
+  const wifiBand = config.wifi_band === undefined || config.wifi_band === '' || config.wifi_band === null ? undefined : String(config.wifi_band).replace(/\s*ghz$/i, '');
+  if (wifiBand !== undefined && !['2.4', '5'].includes(wifiBand)) throw new Error(`wifi_band is 2.4 or 5, not "${config.wifi_band}".`);
   return {
     ...(shadows ? { shadows } : {}),
     ...(light && light !== 'default' ? { light } : {}),
@@ -67,6 +96,8 @@ export function cardConfig(config) {
     ...(height !== undefined ? { height } : {}),
     ...(underlay ? { underlay: true } : {}),
     ...(yard === false ? { yard: false } : {}),
+    ...(devices ? { devices } : {}),
+    ...(wifiBand === '5' ? { wifi_band: '5' } : {}),
   };
 }
 

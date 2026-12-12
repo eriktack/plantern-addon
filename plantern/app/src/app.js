@@ -1,12 +1,13 @@
 import { deviceInfo, deviceStatus, deviceEntities } from './ha/device-info.js';
-import { smokeAlarm, speakerState, alwaysShown, roomClimate } from './ha/device-live.js';
+import { devicesDrawn } from './ha/device-live.js';
+import { deviceScene } from './geometry/device3d.js';
 import { createDevicePopover } from './device-popover.js';
 import { loadLocalConfig } from './model/load.js';
 import { listHouses, openHouse, houseOptions } from './model/house.js';
 import { resolveSettings } from './model/settings.js';
 import { validateModel, validateBindings, validateEntities } from './model/validate.js';
 import { materialTable, setDesignLibrary } from './model/materials.js';
-import { buildModelGeometry, buildLevelGeometry } from './geometry/level.js';
+import { buildModelGeometry, buildLevelGeometry, occluders } from './geometry/level.js';
 import { houseOnly } from './model/house-part.js';
 import { levelStack, STACK_MODES } from './geometry/stack.js';
 import { addLitLamps, rebuildForLights } from './model/lit.js';
@@ -47,7 +48,6 @@ import { roomTap } from './ha/room-light.js';
 import { BIRD_ANGLE, clampAngle } from './render3d/birdseye.js';
 import { fallbackName } from './model/names.js';
 import { createRoomCard } from './room-card.js';
-import { wifiInputs } from './model/wifi.js';
 import { yardLevelId, yardName, roofsAbove as roofsAboveOf } from './model/yard.js';
 enhanceAll();
 
@@ -209,7 +209,8 @@ async function main() {
   const yard3d = () => (yardView && model.yard?.boundary?.length >= 3 ? { ...model.yard, site: model.site, levelId: yardLevelId(model) } : null);
   // how many lamps cast shadows goes in with the build: it is part of every shader, so it is not changed after the first frame
   const shadowCount = () => { const dev = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'mobile' : 'desktop'; return SHADOW_COUNT[shadowLevel(state().settings?.render3d, dev, readPrefs().shadows?.[dev])]; };
-  const build3d = (cause = 'view') => view3d.build({ cause, shadows: shadowCount(), level: shownLevel(), geo: state().geo, levels: shownLevels(), settings: state().settings, fixtureLabel, ceilings: !bird() && (ceilings || yardView), ...looks, doorStates: doors(), yard: yard3d(), roofs: yardView && !bird(), clean: bird() && cleanLook(), underlays: underlays3dOf(shownLevels().map(s => s.level)) });   // the Yard view sees the house from outside: closed, its roof solid; a floor's own view has no roofs (decision 318)
+  const build3d = (cause = 'view') => { build3dOnly(cause); devices3d(); };
+  const build3dOnly = (cause = 'view') => view3d.build({ cause, shadows: shadowCount(), level: shownLevel(), geo: state().geo, levels: shownLevels(), settings: state().settings, fixtureLabel, ceilings: !bird() && (ceilings || yardView), ...looks, doorStates: doors(), yard: yard3d(), roofs: yardView && !bird(), clean: bird() && cleanLook(), underlays: underlays3dOf(shownLevels().map(s => s.level)) });   // the Yard view sees the house from outside: closed, its roof solid; a floor's own view has no roofs (decision 318)
 
   async function toggleFixture(fx) {
     const why = canPreview(bindings, id => ha.getState(id), fx);
@@ -317,15 +318,8 @@ async function main() {
     devPop.open(fx, devInfo(fx), ev);
     drawPlan();
   }
-  const devicesShown = () => {
-    const layers = devLayers();
-    let wifi = layers.wifi === 'coverage' && level ? wifiInputs(model, level.id, allGeos(), state().settings, wifiBand()) : null;
-    if (wifi && wifi.aps.some(a => a.id === devFocus)) wifi = { ...wifi, aps: wifi.aps.filter(a => a.id === devFocus) };   // one access point in focus: its own reach
-    const get = id => ha.getState(id), lv = shownLevel(), geo = state().geo;
-    // DV14 to DV16 and V6: alarms and offline cameras show with their layer off, speakers say whether they play, rooms their climate
-    const climate = layers.climate !== 'off' && lv && geo ? roomClimate(lv, bindings, get, fx => geo.fixturePos(fx)) : [];
-    return { layers, northAngle: northAngleOf(model), status: devStatus, focus: devFocus, always: fx => alwaysShown(fx, bindings[fx.id], get), alarm: fx => smokeAlarm(fx, bindings[fx.id], get), playing: fx => speakerState(fx, bindings[fx.id], get), climate, ...(wifi ? { wifi } : {}) };
-  };
+  // DV14 to DV16 and V6: alarms and offline cameras show with their layer off, speakers say whether they play, rooms their climate
+  const devicesShown = () => devicesDrawn({ model, level: shownLevel(), levelId: level?.id, geo: state().geo, allGeos: allGeos(), settings: state().settings, bindings, getState: id => ha.getState(id), layers: devLayers(), band: wifiBand(), focus: devFocus, status: devStatus });
   const LAYER_SWATCH = DARK_PALETTE.deviceLayer;
   function renderDeviceLayers() {
     const offered = layersInModel(model), state = devLayers(), box = $('devLayers');
@@ -396,6 +390,15 @@ async function main() {
     if (view3d && drawnDoors !== null && doorsNow() !== drawnDoors) { showLevel('door'); return; }   // the plan alone would leave 3D with the old doors
     view.render({ level: shownLevel(), geo: state().geo, settings: state().settings, fixtureLabel, ...looks, doorStates: doors(), underlays: underlaysShown(), devices: devicesShown(), yard: yardShown(), yardView, roofs: yardView ? roofsAbove() : [] });
     refreshFixtures();
+    devices3d();
+  }
+  // the devices in 3D (DV19): the same layers and states as the plan, put in without a build
+  function devices3d() {
+    if (!view3d) return;
+    const lv = shownLevel(), geo = state().geo, cut = state().settings?.cutPlane ?? 1200;
+    if (!lv || !geo) { view3d.setDevices([]); return; }
+    const scene = deviceScene(lv, geo, devicesShown(), { occ: occluders(geo, { cutPlane: cut, doorStates: doors() }), occCamera: occluders(geo, { cutPlane: cut, doorStates: doors(), leaves: false }), ceiling: lv.ceilingHeight ?? 2500 });
+    view3d.setDevices([{ levelId: lv.id, scene }]);
   }
   function showLevel(cause = 'level') {
     refreshLit();
