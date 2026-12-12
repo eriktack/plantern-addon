@@ -175,7 +175,7 @@ async function main() {
   const serverConns = house.server ? await fetch('api/ha/connections').then(r => (r.ok ? r.json() : { connections: [] })).then(b => b.connections).catch(() => []) : [];
   const { name: connName, conn, note } = resolveConnection(loc, localConfig, serverConns);
   let ha;
-  try { ha = createHaClient(conn, { entities: boundEntities(loc) }); }
+  try { ha = createHaClient(conn, { entities: boundEntities(loc), doc: document, win: window }); }
   catch (e) { issues.push({ severity: 'error', id: connName || 'ha', msg: e.message }); showIssues(); ha = createHaClient({ type: 'mock' }, { entities: boundEntities(loc) }); }
   const haNote = foldOnPhone($('haStatus'));                      // on a phone the long note is one line until opened (mobile UX plan S5)
   ha.onStatus((s, detail) => { $('haStatus').textContent = `${connName || 'no connection'} · ${s}${detail ? ` (${detail})` : ''}${note && s === 'mock' ? ` — ${note}` : ''}`; haNote.update(); });

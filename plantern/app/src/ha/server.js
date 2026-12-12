@@ -17,10 +17,10 @@ export const STALE_AFTER = 30000;                   // ms hidden after which a p
  * opens a fresh stream when it is shown again.
  */
 export class ServerHA extends HaClientBase {
-  constructor({ name, fetchImpl = globalThis.fetch?.bind(globalThis), EventSourceImpl = globalThis.EventSource, doc = globalThis.document, win = globalThis.window, now = () => Date.now() }) {
+  constructor({ name, fetchImpl = globalThis.fetch?.bind(globalThis), EventSourceImpl = globalThis.EventSource, doc = null, win = null, now = () => Date.now(), timers = { set: (f, ms) => setTimeout(f, ms), clear: t => clearTimeout(t) } }) {   // doc, win: the page's, passed in by it (RF16): this module never reaches for the DOM
     super();
     if (!name) throw new Error('server connection needs a "name"');
-    this.name = name; this.fetch = fetchImpl; this.ES = EventSourceImpl; this.now = now;
+    this.name = name; this.fetch = fetchImpl; this.ES = EventSourceImpl; this.now = now; this.timers = timers;   // timers: a test's fake one fires the pause at once (RF20)
     this._ready = null; this._retry = RETRY_MIN; this._timer = null; this._closed = false; this._hiddenAt = null; this._gen = 0;
     if (doc?.addEventListener) {
       doc.addEventListener('visibilitychange', () => {
@@ -45,7 +45,7 @@ export class ServerHA extends HaClientBase {
   /** A new event stream; when it opens, everything is read again. */
   _stream() {
     if (this._closed) return;
-    clearTimeout(this._timer); this._timer = null;
+    this.timers.clear(this._timer); this._timer = null;
     this.es?.close();
     const gen = ++this._gen;
     if (this.status !== 'connected') this._setStatus('connecting');
@@ -68,7 +68,7 @@ export class ServerHA extends HaClientBase {
     if (this._closed || this._timer) return;
     this._setStatus('disconnected', detail);
     this._first?.(); this._first = null;          // connect() does not wait for a server that is not there
-    this._timer = setTimeout(() => { this._timer = null; this._stream(); }, this._retry);
+    this._timer = this.timers.set(() => { this._timer = null; this._stream(); }, this._retry);
     this._retry = Math.min(RETRY_MAX, this._retry * 2);
   }
 
@@ -97,7 +97,7 @@ export class ServerHA extends HaClientBase {
     this._first?.(); this._first = null;
   }
 
-  close() { this._closed = true; clearTimeout(this._timer); this.es?.close(); }
+  close() { this._closed = true; this.timers.clear(this._timer); this.es?.close(); }
 
   async callService(domain, service, data = {}, target = {}) {
     const r = await this.fetch(`api/ha/${encodeURIComponent(this.name)}/call`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ domain, service, data, target }) });

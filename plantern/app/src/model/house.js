@@ -25,6 +25,12 @@ const getJson = async (url, init) => {
   return { status: r.status, body: j };
 };
 
+/** A house file's text as JSON, or an error that names the file. */
+export function parseFile(text, name) {
+  if (typeof text !== 'string') throw new Error(`${name} was not in the server's answer`);
+  try { return JSON.parse(text); } catch (e) { throw new Error(`${name} of this house is not valid JSON (${e.message}); fix it in the storage, or take an earlier version from its history`); }
+}
+
 /**
  * The houses this page can open: { server, locations: [{ id, name, store, storeName, readOnly }], default }.
  * server = they come from Plantern's storages (else from locations/index.json).
@@ -72,8 +78,9 @@ export class House {
   async load() {
     if (this.server) {
       const { body } = await getJson(`api/houses/${encodeURIComponent(this.id)}`);
-      this.location = JSON.parse(body.location.text);
-      this.model = JSON.parse(body.model.text);
+      // a file broken by hand or by a merge says which one it is, not a bare "Unexpected token" (RF17)
+      this.location = parseFile(body.location?.text, 'location.json');
+      this.model = parseFile(body.model?.text, 'the model file');
       this.base = { location: body.location.text, model: body.model.text };
       this.versions = { location: body.location.version, model: body.model.version };
       this.readOnly = body.readOnly; this.store = body.store; this.storeType = body.storeType; this.sync = body.sync;
@@ -160,7 +167,10 @@ export class House {
     };
     try {
       es = new EventSource(`${apiBase}api/events`);
-      es.addEventListener('changed', e => { const d = JSON.parse(e.data); if (d.house === this.id && d.client !== CLIENT) cb(d); });
+      es.addEventListener('changed', e => {
+        let d; try { d = JSON.parse(e.data); } catch { return; }   // a garbled event is dropped: the next one, or the polling, says it again (RF17)
+        if (d?.house === this.id && d.client !== CLIENT) cb(d);
+      });
       es.onerror = () => { if (es.readyState === EventSource.CLOSED) startPolling(); };
     } catch { startPolling(); }
     return () => { stopped = true; es?.close(); clearInterval(poll); };

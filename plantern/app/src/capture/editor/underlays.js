@@ -7,7 +7,7 @@
 // corner handle scales it, or type the scale and the turn); that is the placement while fewer than two points fit it. Once it lies
 // roughly right, a point's pixel can be clicked on the photo in the plan itself (pixelAt), then its plan point.
 
-import { toSvg } from '../../render2d/coords.js';
+import { toSvg, fromSvg } from '../../render2d/coords.js';
 import { underlayTransform } from '../../render2d/plan.js';
 import { nearestPoint } from '../../tools/measure-core.js';
 import { placeOf, pixelAt, imageCorners, apply, movePlace, turnPlace, scalePlace } from '../../geometry/underlay.js';
@@ -182,7 +182,7 @@ export function typedPlace() {
   if (Number.isFinite(rot) && $('ulRot').value.trim() !== '') s.place = { ...s.place, rotation: rot };
   renderFit(); draw();
 }
-const planPointOf = e => { const svg = $('preview'), m = svg.getScreenCTM(), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(m.inverse()); return [q.x, -q.y]; };
+const planPointOf = e => { const svg = $('preview'), m = svg.getScreenCTM(), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(m.inverse()); return fromSvg([q.x, q.y]); };
 
 /** Pointer down on a hand handle (listened to before the plan's own drag and pan). True when it is ours. */
 export function handDown(e) {
@@ -249,7 +249,7 @@ export function planClick(e) {
   }
   const svg = $('preview'), m = svg.getScreenCTM(), pt = svg.createSVGPoint();
   pt.x = e.clientX; pt.y = e.clientY;
-  const q = pt.matrixTransform(m.inverse()), p = [q.x, -q.y], k = 1 / Math.abs(m.a);
+  const q = pt.matrixTransform(m.inverse()), p = fromSvg([q.x, q.y]), k = 1 / Math.abs(m.a);
   const hit = e.altKey ? null : nearestPoint(p, snapsHere(), 14 * k), row = s.pick.row;
   s.points[row].plan = hit ? hit.ref : p.map(v => Math.round(v));
   stopPick(hit ? `Point ${row + 1} is ${hit.ref}` : `Point ${row + 1} is a free point`);

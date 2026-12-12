@@ -93,6 +93,8 @@ class Check {
     this.sets = [];      // set by run() once the meta is known to be sound
     this.shapes = 0;
     this.dims = [];      // [where, value] checked against the size limit once the sets are known
+    this.moves = [];     // [where, value]: translate offsets and repeat steps, either way at most the size limit (RF13)
+    this.grouped = new Set();   // the parts that have a group in the build
   }
 
   fail(where, text) { this.problems.push(`${where}: ${text}`); }
@@ -138,6 +140,8 @@ class Check {
       const d = this.params.get(v.param);
       if (!d || !['integer', 'enum_number'].includes(paramType(d))) { this.fail(where, `parameter "${v.param}" must be a whole-number parameter (integer or enum_number)`); return 1; }
       const lo = d.options ? Math.min(...d.options) : d.min, hi = d.options ? Math.max(...d.options) : d.max;
+      // a fraction would be cut to a whole number and the row placed off its centre (RF13)
+      if (d.options ? d.options.some(o => !Number.isInteger(o)) : !Number.isInteger(hi ?? 1)) this.fail(where, `parameter "${v.param}" can be a fraction: a count is a whole number`);
       if (!Number.isInteger(lo) || lo < 1) this.fail(where, `parameter "${v.param}" can be below 1`);
       if (hi === undefined) { this.fail(where, `parameter "${v.param}" needs a max of at most ${max}`); return 1; }
       if (hi > max) this.fail(where, `parameter "${v.param}" can be above ${max}`);
@@ -189,12 +193,13 @@ class Check {
       }
       case 'group': {
         if (typeof node.part !== 'string' || !this.parts.has(node.part)) this.fail(`${where}.part`, `"${node.part}" is not one of the parts`);
+        else this.grouped.add(node.part);
         const kids = this.children(node, where, depth);
         if (kids.some(k => k.groups)) this.fail(where, 'a group cannot contain another group');
         return { shapes: kids.reduce((n, k) => n + k.shapes, 0), groups: true };
       }
       case 'translate': {
-        this.vector(node.offset, 3, `${where}.offset`);
+        if (this.vector(node.offset, 3, `${where}.offset`)) node.offset.forEach((v, i) => this.moves.push([`${where}.offset[${i}]`, v]));
         return this.node(node.child, `${where}.child`, depth + 1);
       }
       case 'rotate': {
@@ -203,7 +208,7 @@ class Check {
       }
       default: { // repeat
         const n = this.count(node.count, LIMITS.repeat, `${where}.count`);
-        this.vector(node.step, 2, `${where}.step`);
+        if (this.vector(node.step, 2, `${where}.step`)) node.step.forEach((v, i) => this.moves.push([`${where}.step[${i}]`, v]));
         const child = this.node(node.child, `${where}.child`, depth + 1);
         return { shapes: n * child.shapes, groups: child.groups };
       }
@@ -221,6 +226,17 @@ class Check {
           break;
         }
         if (i === 0 && !(x > 0)) { this.fail(where, 'must be above 0 at the defaults'); break; }
+      }
+    }
+    // a move may be 0 or negative, but not further than the size limit either way (an offset of 1e300 made an object that size)
+    for (const [where, v] of this.moves) {
+      for (const [i, p] of this.sets.entries()) {
+        let x;
+        try { x = evalValue(v, p); } catch (e) { this.fail(where, e.message); break; }
+        if (!(Math.abs(x) <= LIMITS.dimension)) {
+          this.fail(where, `${Number.isFinite(x) ? `${Math.round(x)} mm` : 'the value'} is beyond the ${LIMITS.dimension} mm limit (${['at the defaults', 'with every number at its smallest', 'with every number at its largest'][i]})`);
+          break;
+        }
       }
     }
   }
@@ -288,6 +304,8 @@ export function checkHouseBlueprint(json, { file, libraryNames } = {}) {
   const check = new Check(json);
   const top = check.node(json.build, 'build', 0);
   if (!top.groups) check.fail('build', 'must be made of groups, one for each part');
+  // a part with no group would make every build fail ("has no geometry"): said here, where the file is checked (RF13)
+  else for (const key of check.parts) if (!check.grouped.has(key)) check.fail(`part "${key}"`, 'has no group in build: give it a group, or remove the part');
   if (top.shapes > LIMITS.shapes) check.fail('build', `${top.shapes} shapes, over the limit of ${LIMITS.shapes}`);
   if (!metaProblems.length) {   // the limits are evaluated with parameter values, which need a sound meta
     check.sets = corners(meta);

@@ -5,8 +5,8 @@
   "description": "Data-driven house floor plan with live Home Assistant lighting. No build step; package.json only enables ES modules for Node tests.",
   "scripts": {
     "serve": "node tools/serve.js 3000",
-    "test": "node --test",
+    "test": "node --test --test-timeout=180000",
     "release": "node tools/release.js"
   },
-  "version": "0.8.71"
+  "version": "0.8.72"
 }

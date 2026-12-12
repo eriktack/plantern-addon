@@ -2,7 +2,7 @@
 // bearing follows the pointer (snapping to whole degrees, Shift: to 15°) and is stored on release as one undo step, like the
 // Editor's other drags.
 
-import { toSvg } from '../../render2d/coords.js';
+import { toSvg, fromSvg } from '../../render2d/coords.js';
 import { bearingFromHeading, headingFromBearing, northAngleOf } from '../../model/orientation.js';
 import { isDevice } from '../../model/devices.js';
 import { setFixture } from '../../edit/ops.js';
@@ -20,7 +20,7 @@ export function bearingSvg(x, P, fs, selected) {
   return out;
 }
 
-const planPointOf = e => { const svg = $('preview'), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, -q.y]; };
+const planPointOf = e => { const svg = $('preview'), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return fromSvg([q.x, q.y]); };
 
 /** Pointer down on a bearing handle (listened to before the plan's own drag and pan). True when it is ours. */
 export function bearingDown(e) {

@@ -119,7 +119,9 @@ async function loadHaStates() {
   Ed.haAsked = Date.now();
   try {
     // the same rule as the viewer (resolveConnection): the house's connection, else the add-on's own (a house without one, or one this Plantern lacks)
-    const conns = (await (await fetch('api/ha/connections')).json()).connections;
+    const rc = await fetch('api/ha/connections');
+    if (!rc.ok) return Ed.haStates;                                 // no list today: typed ids still work, asked again later (RF17)
+    const conns = (await rc.json()).connections;
     Ed.haConn = resolveConnection(Ed.loc, {}, conns);
     if (Ed.haConn.conn.type === 'server') { const r = await fetch(`api/ha/${encodeURIComponent(Ed.haConn.name)}/states`); if (r.ok) Ed.haStates = (await r.json()).states; }
   } catch { /* not reachable: type the id */ }

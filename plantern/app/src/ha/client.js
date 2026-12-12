@@ -7,13 +7,14 @@ import { ServerHA } from './server.js';
 /**
  * The only place a connection type is chosen. Nothing else in src/ knows URLs or tokens.
  * @param conn  connection object from config.local.json (or undefined → mock)
- * @param opts  { entities: string[] } entity ids bound in the location
+ * @param opts  { entities: string[] } entity ids bound in the location; { doc, win }: the page's document and window, which a
+ *              server connection watches to open its stream again when the page comes back (none in Node and tests)
  */
-export function createHaClient(conn, { entities = [] } = {}) {
+export function createHaClient(conn, { entities = [], doc = null, win = null } = {}) {
   switch (conn?.type ?? 'mock') {
     case 'ws': return new WsHA(conn);
     case 'hass': return new HassHA({ entities });
-    case 'server': return new ServerHA(conn);
+    case 'server': return new ServerHA({ doc, win, ...conn });
     case 'mock': return new MockHA({ entities, states: conn?.states });
     default: throw new Error(`unknown HA connection type "${conn.type}"`);
   }

@@ -6,7 +6,7 @@ import { collectSnapLines } from '../../tools/snap.js';
 import { pointInPolygon } from '../../geometry/polygon.js';
 import { typedLength } from '../clearance.js';
 import { addWall } from '../../edit/ops.js';
-import { toSvg } from '../../render2d/coords.js';
+import { toSvg, fromSvg } from '../../render2d/coords.js';
 import { wallFrame } from '../../geometry/walls.js';
 import { wallInfo, offsetFrom, offsetTo, cornerAt } from '../../edit/inspect.js';
 import { dimensionSvg, pointOn, cornerSvg } from '../plan-marks.js';
@@ -45,7 +45,7 @@ export function nearStartDot(e) {
   const svg = $('preview'), m = svg.getScreenCTM();
   if (!m) return null;
   const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
-  const q = pt.matrixTransform(m.inverse()), p = [q.x, -q.y], reach = 22 / Math.abs(m.a);
+  const q = pt.matrixTransform(m.inverse()), p = fromSvg([q.x, q.y]), reach = 22 / Math.abs(m.a);
   let best = null;
   for (const o of startDots(Ed.snapsAround, { excludeRoom: Ed.roomId || $('rid').value })) {
     const d = Math.hypot(o.pos[0] - p[0], o.pos[1] - p[1]);
@@ -59,7 +59,7 @@ export function nearStartDot(e) {
 export function wallPoint(e) {
   const svg = $('preview'), m = svg.getScreenCTM(), pt = svg.createSVGPoint();
   pt.x = e.clientX; pt.y = e.clientY;
-  const q = pt.matrixTransform(m.inverse()), p = [q.x, -q.y], k = 1 / Math.abs(m.a);
+  const q = pt.matrixTransform(m.inverse()), p = fromSvg([q.x, q.y]), k = 1 / Math.abs(m.a);
   if (e.altKey) return { pos: p };
   const s = nearestPoint(p, showUnderlay() ? Ed.snapsAround : Ed.snaps, 14 * k);   // a corner of the level below or above too
   if (s) return { pos: s.pos, ref: s.ref };

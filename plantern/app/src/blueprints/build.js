@@ -59,6 +59,7 @@ class Builder {
   /** The offsets of a repeat: copy i is moved by i × step, the whole row centred on the origin. */
   offsets(node, where) {
     const count = this.value(node.count, `${where}.count`);
+    if (!Number.isInteger(count) || count < 1 || count > LIMITS.repeat) throw new Error(`${where}.count is ${count}: a whole number from 1 to ${LIMITS.repeat}`);
     const [sx, sy] = node.step.map((v, i) => this.value(v, `${where}.step[${i}]`));
     return Array.from({ length: count }, (_, i) => [(i - (count - 1) / 2) * sx, (i - (count - 1) / 2) * sy, 0]);
   }
@@ -103,12 +104,18 @@ class Builder {
 
 /**
  * The shapes of a house blueprint for resolved parameters `p` (every key present, as resolveParams() makes them).
- * One geom3 per part of the blueprint; a part with no group is returned empty, as AGENT_INSTRUCTIONS.md §3.2 asks.
+ * One geom3 per part of the blueprint (every part has a group: the check refuses one without, RF13).
  */
 export function buildBlueprintGeoms(json, p) {
   const problems = checkHouseBlueprint(json);
   if (problems.length) throw new Error(`Blueprint "${json?.id}" is not valid: ${problems.join('; ')}`);
   const made = new Builder(p).parts(json.build, 'build');
+  // every point a number, before a model is written from it (RF13): a NaN or an infinity makes a file no viewer can frame
+  for (const [key, g] of Object.entries(made)) {
+    for (const poly of geometries.geom3.toPolygons(g)) for (const v of poly.vertices) {
+      if (!v.every(Number.isFinite)) throw new Error(`part "${key}" has a point that is not a number`);
+    }
+  }
   // A part that does not apply to the chosen variant (its `appliesTo`) is left empty, whatever its group builds, so a
   // blueprint needs no way to switch a group off: lib/build.js then leaves the part out of the model.
   return Object.fromEntries(json.parts.map(part => [

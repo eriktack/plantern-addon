@@ -3,7 +3,7 @@
 // point), Enter or a double-click finishes, Backspace takes the last point back, Esc cancels. The yard's outline is drawn the
 // same way. Redraw replaces an area's or a line's points. Everything is one undo step each; Save stores it.
 
-import { toSvg } from '../../render2d/coords.js';
+import { toSvg, fromSvg } from '../../render2d/coords.js';
 import { nearestPoint } from '../../tools/measure-core.js';
 import { DARK_PALETTE } from '../../render2d/palette.js';
 import { YARD_SURFACES, SURFACE_LABEL, LINE_LABEL, yardLevelId } from '../../model/yard.js';
@@ -88,7 +88,7 @@ export function stopDraw(m = '') {
   draw();
   return true;
 }
-const planPointOf = e => { const svg = $('preview'), m = svg.getScreenCTM(), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(m.inverse()); return { p: [q.x, -q.y], k: 1 / Math.abs(m.a) }; };
+const planPointOf = e => { const svg = $('preview'), m = svg.getScreenCTM(), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(m.inverse()); return { p: fromSvg([q.x, q.y]), k: 1 / Math.abs(m.a) }; };
 
 /** A click on the plan while drawing: the next point (snapped to the level's points unless Alt). */
 export function yardClick(e) {

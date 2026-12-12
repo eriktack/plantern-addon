@@ -1,10 +1,11 @@
 // Marks drawn on the plans of the capture pages and the Editor, so a number in a form can be found on
 // the plan: numbered corners (the one a distance is measured from stands out), dimension lines with
-// their value, and walls named by letter. Pure: plan mm in, SVG strings out (y flipped here, the same
-// flip as render2d/coords.js). Sizes are in SVG units; pass fs = a comfortable text size on screen.
+// their value, and walls named by letter. Pure: plan mm in, SVG strings out (y flipped by render2d/coords.js). Sizes are in SVG units; pass fs = a comfortable text size on screen.
+
+import { toSvg } from '../render2d/coords.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const S = p => [p[0], -p[1]];
+const S = toSvg;
 const r1 = v => Math.round(v * 10) / 10;
 
 /** Unit vector p → q and the length. */

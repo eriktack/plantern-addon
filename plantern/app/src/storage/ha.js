@@ -2,6 +2,8 @@
 // Plantern's server (tools/ha/api.js; the token stays there) and, per house, which connection it uses
 // (location.json → integrations.ha.connection). This file only wires the DOM.
 
+import { House } from '../model/house.js';
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const api = async (path, body, method = body ? 'POST' : 'GET') => {
@@ -128,8 +130,11 @@ async function houses() {
     if (sel.value) loc.integrations = { ...(loc.integrations || {}), ha: { ...(loc.integrations?.ha || {}), connection: sel.value } };
     else if (loc.integrations?.ha) { delete loc.integrations.ha.connection; if (!Object.keys(loc.integrations.ha).length) delete loc.integrations.ha; }
     try {
-      const r = await api(`api/houses/${encodeURIComponent(row.h.id)}/save`, { file: 'location', value: loc, base: row.d.location.text });
-      if (r.conflict) throw new Error('it was changed elsewhere meanwhile; reload the page');
+      // through the house's own save (RF16): merged on the server with a change made elsewhere since this page read it
+      const house = new House(true, row.h);
+      house.base.location = row.d.location.text;
+      try { await house.save(loc, 'location'); }
+      catch (e) { throw e.conflict ? new Error('the same setting was changed elsewhere meanwhile; reload the page and choose again') : e; }
       say(`${esc(row.h.name)} now uses ${sel.value ? esc(sel.value) : 'no Home Assistant'}.`, 'ok'); load();
     } catch (e) { say(esc(e.message), 'err'); }
   }));
