@@ -1,4 +1,4 @@
-// Editor page: the photo or drawing under the plan (docs/plans/underlay.md UL5, UL6; src/model/underlays.js).
+// Editor page: the photo or drawing under the plan (docs/archive/2026-12-12-underlay-plan.md UL5, UL6; src/model/underlays.js).
 // The section lists the level's underlays, adds one (the file is uploaded into the house folder first) and fits it: each point
 // is a pixel of the image, clicked on the image, and the plan point it shows, clicked on the plan (snapping to the level's
 // points, Alt: a free point) or typed. The draft points are applied with Apply, as one undo step; the plan shows the image fitted

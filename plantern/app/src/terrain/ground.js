@@ -226,13 +226,16 @@ function earClip(poly) {
  * A grid mesh of the ground over the yard's boundary: { positions: [x, y, z]… (plan mm), triangles: [i, j, k]…,
  * colors: [r, g, b]… (0–1, per vertex: the surface of the area it lies in, later areas over earlier) } or null.
  * `cell` (mm), `holes`: polygons where no ground is drawn (inside buildings), `colorOf(surface, area)` → '#rrggbb'.
+ * `grid` [x, y]: a corner of the grid's cells (default: the outline's lowest corner), so a mesh over part of the yard has
+ * exactly the ground's own cells and lies on it without fighting it (the photo under the plan, decision 331).
  */
-export function groundMesh(yard, { cell = 400, holes = [], colorOf = () => '#6f8f55', fallback = '#6f8f55' } = {}) {
+export function groundMesh(yard, { cell = 400, holes = [], colorOf = () => '#6f8f55', fallback = '#6f8f55', grid = null } = {}) {
   const surf = groundSurface(yard);
   const bound = yard?.boundary;
   if (!surf || !(bound?.length >= 3)) return null;
   const xs = bound.map(p => p[0]), ys = bound.map(p => p[1]);
-  const x0 = Math.min(...xs), y0 = Math.min(...ys), nx = Math.ceil((Math.max(...xs) - x0) / cell), ny = Math.ceil((Math.max(...ys) - y0) / cell);
+  const snap = (v, g) => (g == null ? v : g + Math.floor((v - g) / cell) * cell);
+  const x0 = snap(Math.min(...xs), grid?.[0]), y0 = snap(Math.min(...ys), grid?.[1]), nx = Math.ceil((Math.max(...xs) - x0) / cell), ny = Math.ceil((Math.max(...ys) - y0) / cell);
   const rgb = hex => { const v = parseInt(String(hex).slice(1), 16); return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
   const areas = yard.areas || [];
   const colourAt = p => { for (let k = areas.length - 1; k >= 0; k--) if (areas[k].polygon?.length >= 3 && inside(p, areas[k].polygon)) return colorOf(areas[k].surface, areas[k]); return fallback; };

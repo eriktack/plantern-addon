@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { levelPrisms, DEFAULT_COLORS } from '../geometry/prisms.js';
 import { MM, toThree, dirToThree, prismGeometry, cylinderGeometry, barGeometry, ballGeometry } from './coords.js';
 import { groundHoles, groundMesh } from '../terrain/ground.js';
+import { underlayMesh } from '../terrain/underlay-mesh.js';
 import { pointInPolygon as inRoom } from '../geometry/polygon.js';
 import { yardPlantSpots } from '../terrain/planting.js';
 import { pointAlong, polylineLength } from '../geometry/strip.js';
@@ -310,6 +311,48 @@ export function createView3d(container, hooks = {}) {
     return textures.get(url);
   }
 
+  /** A photo under the plan (one image, not repeated): kept like the other textures, by its address. */
+  function photoTexture(url) {
+    const key = `photo:${url}`;
+    if (!textures.has(key)) {
+      const t = new THREE.TextureLoader().load(url, () => render(), undefined, () => console.warn(`photo ${url} could not be loaded`));
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 1);   // seen at a slant from the default view
+      textures.set(key, t);
+    }
+    return textures.get(key);
+  }
+
+  // ---- the photos under the plan (docs/archive/2026-12-12-underlay-plan.md UL8, decision 331) ----
+  const photos = new Map();   // underlay id → its meshes in this build (setUnderlays changes how they show without a build)
+  let pendingPhotos = [];     // put in after the framing: a photo three times as wide as the house must not set the view
+  /** The level's photos: on the yard's ground in the Yard view, else flat just under its floor. */
+  function addPhotos(g, level, list, yardHere) {
+    for (const u of list || []) {
+      const mesh = underlayMesh(u, yardHere ? { yard: yardHere, holes: groundHoles(level) } : {});
+      if (!mesh) continue;
+      const pos = new Float32Array(mesh.positions.length * 3), uv = new Float32Array(mesh.uvs.length * 2), idx = [];
+      mesh.positions.forEach((p, i) => pos.set(toThree([p[0], p[1]], p[2]), i * 3));
+      mesh.uvs.forEach((t, i) => uv.set(t, i * 2));
+      for (const t of mesh.triangles) idx.push(t[0], t[1], t[2]);
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geom.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geom.setIndex(idx); geom.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({ map: photoTexture(u.href), transparent: true, opacity: u.opacity ?? 0.6, depthWrite: false, roughness: 1, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 - (yardHere?.areas?.length || 0), polygonOffsetUnits: -2 - (yardHere?.areas?.length || 0) });   // over the yard's area layers (-1 - k)
+      const m = new THREE.Mesh(geom, mat);
+      m.name = `${u.id}:underlay`; m.userData = { id: u.id, kind: 'underlay' };
+      m.visible = u.on !== false; m.receiveShadow = !yardHere; m.renderOrder = -1;
+      pendingPhotos.push([g, m]);
+      if (!photos.has(u.id)) photos.set(u.id, []);
+      photos.get(u.id).push(m);
+    }
+  }
+  /** How the photos show, without a build: [{ id, opacity, on }]. */
+  function setUnderlays(list) {
+    for (const u of list || []) for (const m of photos.get(u.id) || []) { m.visible = u.on !== false; if (u.opacity != null) m.material.opacity = u.opacity; }
+    renderSoon();
+  }
+
   /**
    * A wall prism whose side(s) carry a texture: the triangles are regrouped by face (top and ends,
    * left, right) so each textured face gets its own material, with UVs running along the wall and up
@@ -530,6 +573,7 @@ export function createView3d(container, hooks = {}) {
     washes.clear(); lampRoom.clear(); cleanApps.clear();
     for (const i of icons.values()) i.tex.dispose();
     icons.clear();
+    photos.clear(); pendingPhotos = [];
     pickables = [];
     maskInput.length = 0;
   }
@@ -539,7 +583,7 @@ export function createView3d(container, hooks = {}) {
    * a level up, shift [dx, dy] sideways in the plan, for the exploded view). Lamps and switches of every shown level are live; the number of lamps casting
    * shadows is shared between them.
    */
-  function build({ level, geo, levels, settings: s, fixtureLabel = fx => fx.id, materials = {}, baseUrl = '', ceilings = false, assets = null, doorStates = null, keepView = false, dim = null, yard = null, cause = null, shadows = null, roofs = true, clean = false }) {
+  function build({ level, geo, levels, settings: s, fixtureLabel = fx => fx.id, materials = {}, baseUrl = '', ceilings = false, assets = null, doorStates = null, keepView = false, dim = null, yard = null, cause = null, shadows = null, roofs = true, clean = false, underlays = null }) {
     const gen = ++buildGen;     // asset models that finish loading after a newer build are dropped
     const perfStart = perf ? performance.now() : 0, perfPrograms = perf ? renderer.info.programs.length : 0;
     framesSinceBuild = 0;
@@ -556,7 +600,11 @@ export function createView3d(container, hooks = {}) {
       // levels drawn in their own place (not exploded): a level above leaves out the steps it would show of their stairs through its
       // opening, which they draw themselves (the same faces twice flickered)
       const inPlace = new Set(shown.filter(sh => !sh.lift && !(sh.shift?.[0] || sh.shift?.[1])).map(sh => sh.level.id));
-      for (const sh of shown) buildLevel(sh.level, sh.geo, sh.lift || 0, sh.shift || [0, 0], inPlace.has(sh.level.id) ? inPlace : null);
+      // the photos under the plan (underlays: level id → [{ id, href, size, matrix, opacity, on }]) are drawn on the yard's level in the
+      // Yard view (on its ground) and on the lowest level shown, never over a floor below them; the clean look has none
+      const lowest = shown.reduce((a, b) => ((b.level.elevation || 0) + (b.lift || 0) < (a.level.elevation || 0) + (a.lift || 0) ? b : a)).level.id;
+      const photoLevels = new Set(underlays && !clean ? [lowest, ...(yard ? [yard.levelId] : [])] : []);
+      for (const sh of shown) buildLevel(sh.level, sh.geo, sh.lift || 0, sh.shift || [0, 0], inPlace.has(sh.level.id) ? inPlace : null, photoLevels.has(sh.level.id) ? underlays[sh.level.id] : null);
       finishBuild(keepView);
       for (const place of placeNow) place();   // after the framing: the default view, the ground and the sun follow the house, not which models had loaded
       perf?.({ type: 'build', n: gen, cause, ms: performance.now() - perfStart, programs: [perfPrograms, renderer.info.programs.length] });
@@ -633,7 +681,7 @@ export function createView3d(container, hooks = {}) {
       });
     }
 
-    function buildLevel(level, geo, lift, shift, drawnHere = null) {
+    function buildLevel(level, geo, lift, shift, drawnHere = null, photoList = null) {
     const g = new THREE.Group();
     g.name = level.id;
     g.position.y = ((level.elevation || 0) + lift) * MM;
@@ -651,6 +699,7 @@ export function createView3d(container, hooks = {}) {
       }) };
       if (at) addFloorSides(g, level, at, materials, baseUrl);
     }
+    if (photoList?.length) addPhotos(g, level, photoList, yard && level.id === yard.levelId ? yard : null);
 
     // the shadows go to the lamps whose light the walls would otherwise let through (a shadowless lamp lights through walls)
     const reachOptions = { cutPlane: settings?.cutPlane ?? 1200, doorStates, leaves: false };
@@ -797,6 +846,8 @@ export function createView3d(container, hooks = {}) {
 
   function finishBuild(keepView = false) {
     bounds = new THREE.Box3().setFromObject(root);
+    for (const [g, m] of pendingPhotos) g.add(m);
+    pendingPhotos = [];
     ground.position.y = bounds.min.y - 0.002;
     const c = bounds.getCenter(new THREE.Vector3()), r = bounds.getSize(new THREE.Vector3()).length() / 2 + 1;
     sun.position.copy(c).add(new THREE.Vector3(-0.6, 1.2, 0.8).normalize().multiplyScalar(r * 2));
@@ -1119,5 +1170,5 @@ export function createView3d(container, hooks = {}) {
   }
 
   setDaylight(false);
-  return { build, setFixture, setBirdseye, isBirdseye: () => bird !== null, setShadows, setNightLight, setSunlight, setLight, setDaylight, setBackground, setProjection, resetView, frame, getCamera, setCamera, render, dispose, root, isDaylight: () => daylight };
+  return { build, setFixture, setUnderlays, setBirdseye, isBirdseye: () => bird !== null, setShadows, setNightLight, setSunlight, setLight, setDaylight, setBackground, setProjection, resetView, frame, getCamera, setCamera, render, dispose, root, isDaylight: () => daylight };
 }

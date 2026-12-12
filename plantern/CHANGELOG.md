@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.71
+
+- Photo under the plan in 3D: under the lowest floor shown, and on the yard's ground in the Yard view; the switch and slider work in 3D too; the card shows it in 3D with underlay: true
+
 ## 0.8.70
 
 - Devices on the plan: a smoke alarm pulses red (shown even with its layer off, as is an offline camera), rooms show their temperature and humidity, speakers show when they play

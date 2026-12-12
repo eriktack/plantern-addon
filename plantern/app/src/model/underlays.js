@@ -1,4 +1,4 @@
-// Underlays (docs/plans/underlay.md, decision 293): an image under the plan of one level, a drone photo taken straight down or
+// Underlays (docs/archive/2026-12-12-underlay-plan.md, decision 293): an image under the plan of one level, a drone photo taken straight down or
 // a construction drawing, fitted to the plan by two or more points.
 //   { id: "u_drone", name?, file: "assets/underlays/drone.webp", level: "ground", size: [w, h],
 //     points: [{ image: [u, v], plan: "r_hall#p0" | [x, y] }, …], place?: { at: [x, y], scale, rotation }, opacity?: 0–1, date?, note? }

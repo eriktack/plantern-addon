@@ -1,4 +1,4 @@
-// The Editor's underlay form (docs/plans/underlay.md UL5): what the person types or picks, turned into model values. Pure.
+// The Editor's underlay form (docs/archive/2026-12-12-underlay-plan.md UL5): what the person types or picks, turned into model values. Pure.
 
 import { UNDERLAY_DIR, UNDERLAY_TYPES } from '../model/underlays.js';
 

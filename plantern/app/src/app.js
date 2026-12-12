@@ -209,7 +209,7 @@ async function main() {
   const yard3d = () => (yardView && model.yard?.boundary?.length >= 3 ? { ...model.yard, site: model.site, levelId: yardLevelId(model) } : null);
   // how many lamps cast shadows goes in with the build: it is part of every shader, so it is not changed after the first frame
   const shadowCount = () => { const dev = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'mobile' : 'desktop'; return SHADOW_COUNT[shadowLevel(state().settings?.render3d, dev, readPrefs().shadows?.[dev])]; };
-  const build3d = (cause = 'view') => view3d.build({ cause, shadows: shadowCount(), level: shownLevel(), geo: state().geo, levels: shownLevels(), settings: state().settings, fixtureLabel, ceilings: !bird() && (ceilings || yardView), ...looks, doorStates: doors(), yard: yard3d(), roofs: yardView && !bird(), clean: bird() && cleanLook() });   // the Yard view sees the house from outside: closed, its roof solid; a floor's own view has no roofs (decision 318)
+  const build3d = (cause = 'view') => view3d.build({ cause, shadows: shadowCount(), level: shownLevel(), geo: state().geo, levels: shownLevels(), settings: state().settings, fixtureLabel, ceilings: !bird() && (ceilings || yardView), ...looks, doorStates: doors(), yard: yard3d(), roofs: yardView && !bird(), clean: bird() && cleanLook(), underlays: underlays3dOf(shownLevels().map(s => s.level)) });   // the Yard view sees the house from outside: closed, its roof solid; a floor's own view has no roofs (decision 318)
 
   async function toggleFixture(fx) {
     const why = canPreview(bindings, id => ha.getState(id), fx);
@@ -359,11 +359,14 @@ async function main() {
       }
     }
   }
-  // images under the plan of this level (docs/plans/underlay.md), from the house's own folder
+  // images under the plan of this level (docs/archive/2026-12-12-underlay-plan.md), from the house's own folder
   // on or off, and how strongly, are this browser's choice (prefs.js): { on: false } hides them, opacity overrides the house's
   const underlaysHere = () => (level ? placedUnderlays(model, level.id, geos.get(level.id)) : []);
   const underlayPref = () => readPrefs().underlay || {};
   const underlaysShown = () => (underlayPref().on === false ? [] : underlaysHere().map(u => ({ ...u, href: baseUrl + u.file, opacity: underlayPref().opacity ?? u.opacity })));
+  // in 3D every shown level's photos are built, switched off when the browser says so, so the switch and the slider need no build
+  const underlays3dOf = levels => Object.fromEntries(levels.map(l => [l.id, placedUnderlays(model, l.id, geos.get(l.id)).map(u => ({ ...u, href: baseUrl + u.file, opacity: underlayPref().opacity ?? u.opacity, on: underlayPref().on !== false }))]));
+  const underlays3d = () => underlays3dOf(model.levels);
   function updateUnderlayRow() {
     const here = underlaysHere(), pref = underlayPref(), row = $('underlayRow');
     row.hidden = !here.length;
@@ -380,10 +383,11 @@ async function main() {
     for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
     writePrefs({ underlay: next });
     updateUnderlayRow(); drawPlan();
+    view3d?.setUnderlays(Object.values(underlays3d()).flat());
   };
   $('underlayOn').addEventListener('change', e => setUnderlayPref({ on: e.target.checked ? undefined : false }));
   $('underlayOpacity').addEventListener('input', e => setUnderlayPref({ opacity: Number(e.target.value) }));
-  $('underlayReset').addEventListener('click', () => { writePrefs({ underlay: {} }); updateUnderlayRow(); drawPlan(); });
+  $('underlayReset').addEventListener('click', () => { writePrefs({ underlay: {} }); updateUnderlayRow(); drawPlan(); view3d?.setUnderlays(Object.values(underlays3d()).flat()); });
   // the 2D plan alone, with the lamps as they are (a render draws every lamp as unavailable until they are applied again)
   let drawnDoors = null;                                           // the door and lock states the plan and the 3D view were drawn with (doorKey)
   const doorsNow = () => doorKey(model, bindings, id => ha.getState(id));

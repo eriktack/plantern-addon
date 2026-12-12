@@ -277,7 +277,9 @@ class PlanternCard extends HTMLElement {
       // the Yard view sees the house from outside on its yard: closed, the roof on (decision 318); a floor's own view has no roofs
       view3d.build({ level: first, geo: first && geos.get(first.id), levels: levels.map(st => ({ ...st, geo: st.geo ?? geos.get(st.level.id) })), settings: resolveSettings(loc, first), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState),
         roofs: yardView && !bird, ceilings: yardView && !bird, clean: bird && cfg.style === 'clean', yard: yardView ? { ...model.yard, site: model.site, levelId: first.id } : null,
-        shadows: SHADOW_COUNT[shadowLevel(resolveSettings(loc, first).render3d, deviceKind(), cfg.shadows)] });   // with the build: the number of shadows is part of every shader
+        shadows: SHADOW_COUNT[shadowLevel(resolveSettings(loc, first).render3d, deviceKind(), cfg.shadows)],   // with the build: the number of shadows is part of every shader
+        // the photo under the plan (underlay: true), on the lowest floor shown and on the yard's ground (decision 331)
+        underlays: cfg.underlay ? Object.fromEntries(levels.map(st => [st.level.id, placedUnderlays(model, st.level.id, geos.get(st.level.id)).map(u => ({ ...u, href: baseUrl + u.file }))])) : null });
     };
 
     // the 3D light (decision 283): the card's mode and range, with the sun at the house; the sun moves, so it is worked out again

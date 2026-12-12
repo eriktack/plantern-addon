@@ -1,4 +1,4 @@
-// Fitting an image (a drone photo taken straight down, a construction drawing) to the plan (docs/plans/underlay.md, decision 293).
+// Fitting an image (a drone photo taken straight down, a construction drawing) to the plan (docs/archive/2026-12-12-underlay-plan.md, decision 293).
 // Pure. Image pixels are [u, v] with v downwards; plan points are [x, y] mm with y north.
 //
 // The fit is a similarity: scale, rotation and translation, no shear and no mirror. A photo taken straight down and a drawing
@@ -71,7 +71,7 @@ export const apply = (m, [u, v]) => [m.a * u + m.c * v + m.e, m.b * u + m.d * v 
 /** The image's four corners in the plan (top left, top right, bottom right, bottom left), for its size [width, height] px. */
 export const imageCorners = (m, [w, h]) => [[0, 0], [w, 0], [w, h], [0, h]].map(p => apply(m, p));
 
-// ---- placing by hand (docs/plans/underlay.md UL10): the image's middle at a plan point, a scale and a turn ----
+// ---- placing by hand (docs/archive/2026-12-12-underlay-plan.md UL10): the image's middle at a plan point, a scale and a turn ----
 
 /**
  * The matrix of a hand placement: place = { at: [x, y] mm, the plan point under the image's middle; scale: mm per pixel;

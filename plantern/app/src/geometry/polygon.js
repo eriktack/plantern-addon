@@ -257,3 +257,24 @@ export function triangulate(poly) {
   if (idx.length === 3) tris.push(idx.map(i => ccw[i]));
   return tris;
 }
+
+/**
+ * A polygon cut to a convex one (Sutherland–Hodgman), either turning: the part of `subject` inside `clip`, or [] when
+ * nothing is left. The subject may be concave (a yard's outline); its cut is then one ring that may touch itself.
+ */
+export function clipToConvex(subject, clip) {
+  if (!(subject?.length >= 3) || !(clip?.length >= 3)) return [];
+  const s = signedArea(clip) > 0 ? 1 : -1;
+  let out = subject;
+  for (let i = 0; i < clip.length && out.length; i++) {
+    const a = clip[i], b = clip[(i + 1) % clip.length];
+    const f = p => s * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));   // ≥ 0: on the inner side of a → b
+    const P = out; out = [];
+    P.forEach((p, k) => {
+      const q = P[(k + 1) % P.length], fp = f(p), fq = f(q);
+      if (fp >= 0) out.push(p);
+      if ((fp >= 0) !== (fq >= 0)) { const t = fp / (fp - fq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+    });
+  }
+  return out.length >= 3 ? out : [];
+}

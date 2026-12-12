@@ -35,7 +35,7 @@ export const el = (t, a = {}, parent) => {
 };
 
 /**
- * Images under the plan (docs/plans/underlay.md): each { href, size: [w, h], opacity, matrix } (matrix: image pixel → plan mm,
+ * Images under the plan (docs/archive/2026-12-12-underlay-plan.md): each { href, size: [w, h], opacity, matrix } (matrix: image pixel → plan mm,
  * src/geometry/underlay.js). The SVG transform is built from three mapped points through toSvg(), so the y-flip stays in coords.js.
  * They never count towards the plan's bounds: a photo is usually much larger than the house.
  */
