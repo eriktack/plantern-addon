@@ -1,6 +1,7 @@
 import { toSvg, fromSvg, svgPoints } from './coords.js';
 import { yardPlantSpots } from '../terrain/planting.js';
 import { holeOutlines } from '../model/assets.js';
+import { isFloorCovering } from '../model/floor-covering.js';
 import { DARK_PALETTE } from './palette.js';
 import { occluders, labelObstacles } from '../geometry/level.js';
 import { visibility } from '../geometry/visibility.js';
@@ -391,6 +392,7 @@ export function createPlanView(svg, hooks = {}) {
       }
     }
     for (const o of level.objects || []) {
+      if (isFloorCovering(o)) continue;                              // rugs and mats only add noise to the plan (decision 337)
       const fp = geo.objectFootprint(o);
       if (!fp) continue;
       if (o.blueprint === 'tree') {                                   // a tree or a bush: its crown as a circle, the trunk a dot (yard plan Y10)

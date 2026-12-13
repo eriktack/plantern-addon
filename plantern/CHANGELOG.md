@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.77
+
+- Rugs are no longer drawn in the 2D plans of the viewer and the card
+
 ## 0.8.76
 
 - 3D: curved models (such as sofas made in Blender) no longer show shadow stripes
