@@ -27,7 +27,7 @@ import { shadowLevel, SHADOW_COUNT, SHADOW_LEVELS, SHADOW_LABEL } from '../model
 import { lightFor, lightPercents, LIGHT_MODES, LIGHT_LABELS } from '../model/light.js';
 import { houseDaylight } from '../geometry/sun.js';
 import { createDualSlider } from '../dual-slider.js';
-import { buildModelGeometry, buildLevelGeometry, occluders } from '../geometry/level.js';
+import { buildModelGeometry, occluders } from '../geometry/level.js';
 import { addLitLamps } from '../model/lit.js';
 import { resolveSettings } from '../model/settings.js';
 import { createPlanView } from '../render2d/plan.js';
@@ -45,7 +45,7 @@ import { normalizeLayers, layerOf } from '../model/device-layers.js';
 import { deviceScene } from '../geometry/device3d.js';
 import { deviceEntities } from '../ha/device-info.js';
 import { yardLevelId, roofsAbove } from '../model/yard.js';
-import { houseOnly } from '../model/house-part.js';
+import { houseView } from '../model/house-part.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const getText = async url => {
@@ -276,8 +276,8 @@ class PlanternCard extends HTMLElement {
       // several floors at once are pulled apart, so the lower ones are not hidden under the upper ones; the header's stack switch (CD4) chooses otherwise
       const bird = this._mode === 'birdseye' || this._wantMode === 'birdseye';
       // the ground floor's own bird's-eye view shows the house only, as its plan does (decision 314); the Yard view keeps the yard
-      const birdLevel = l => (!yardView && model.yard?.boundary && l.id === yardLevelId(model) ? houseOnly(l, geos.get(l.id)) : l);
-      const levels = bird ? (first ? [(hv => ({ level: hv, geo: hv === first ? geos.get(first.id) : buildLevelGeometry(hv), lift: 0 }))(birdLevel(first))] : []) : cardStack(model, list, stackChoice(), pool.filter(e => !e.yard));   // the bird's-eye view: one floor (decision 323)
+      const birdView = l => (!yardView && model.yard?.boundary && l.id === yardLevelId(model) ? houseView(l, geos.get(l.id)) : { level: l, geo: geos.get(l.id) });
+      const levels = bird ? (first ? [{ ...birdView(first), lift: 0 }] : []) : cardStack(model, list, stackChoice(), pool.filter(e => !e.yard));   // the bird's-eye view: one floor (decision 323)
       // the Yard view sees the house from outside on its yard: closed, the roof on (decision 318); a floor's own view has no roofs
       view3d.build({ level: first, geo: first && geos.get(first.id), levels: levels.map(st => ({ ...st, geo: st.geo ?? geos.get(st.level.id) })), settings: resolveSettings(loc, first), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState),
         roofs: yardView && !bird, ceilings: yardView && !bird, clean: bird && cfg.style === 'clean', yard: yardView ? { ...model.yard, site: model.site, levelId: first.id } : null,
@@ -332,8 +332,7 @@ class PlanternCard extends HTMLElement {
           view.render({ level: l, geo: geos.get(l.id), settings: resolveSettings(loc, l), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), underlays, yard: model.yard, yardView: true, roofs: roofsAbove(model, l), devices: l ? devicesFor(l, geos.get(l.id)) : null });
         } else {
           // the ground floor shows the house only, as in the viewer (decision 314)
-          const hv = l && model.yard?.boundary && l.id === yardLevelId(model) ? houseOnly(l, geos.get(l.id)) : l;
-          const hgeo = hv && (hv === l ? geos.get(l.id) : buildLevelGeometry(hv));
+          const { level: hv, geo: hgeo } = l && model.yard?.boundary && l.id === yardLevelId(model) ? houseView(l, geos.get(l.id)) : { level: l, geo: l && geos.get(l.id) };
           view.render({ level: hv, geo: hgeo, settings: resolveSettings(loc, l), fixtureLabel, ...looks, doorStates: doorStates(model, bindings, getState), underlays, yard: null, devices: hv ? devicesFor(hv, hgeo) : null });
         }
         this._plans.push({ entry: e, level: l, svg, view });

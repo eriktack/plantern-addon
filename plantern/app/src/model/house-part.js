@@ -3,6 +3,8 @@
 // the house: its connected indoor rooms, the outdoor rooms attached to them (a porch, a balcony), and what stands within the
 // house's reach. The Yard view shows the rest. Pure.
 
+import { buildLevelGeometry } from '../geometry/level.js';
+
 const TOUCH = 60;          // mm: rooms this close are joined (a shared wall's two faces are a wall's thickness apart, recorded on the wall)
 const REACH = 900;         // mm beyond the house's rooms in which fixtures, solids and objects count as the house's (outer walls, eaves)
 const OWN = 300;           // mm: a thing this near another room (not the house's) is that room's: a pergola's corner post (decision 318)
@@ -66,4 +68,18 @@ export function houseOnly(level, geo) {
     objects: (level.objects || []).filter(o => inBox(mid(geo?.objectFootprint?.(o)) ?? o.pos)),
     fixtures: (level.fixtures || []).filter(f => { const p = geo?.fixturePos?.(f); return p ? inBox(p) : true; }),
   };
+}
+
+/**
+ * The level and its geometry as its own view draws them: houseOnly(), with the geometry built again for what is left. The stairs
+ * and the stair openings are worked out for the whole model (buildModelGeometry()), not per level, so they are carried over from
+ * `geo`: built again from the level alone they were lost, and the ground floor's own view had no stair up and no opening down.
+ */
+export function houseView(level, geo) {
+  const l2 = houseOnly(level, geo);
+  if (l2 === level) return { level, geo };
+  const g2 = buildLevelGeometry(l2);
+  g2.stairs = geo?.stairs || [];
+  g2.holes = geo?.holes || [];
+  return { level: l2, geo: g2 };
 }

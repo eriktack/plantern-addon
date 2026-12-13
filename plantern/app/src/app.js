@@ -7,8 +7,8 @@ import { listHouses, openHouse, houseOptions } from './model/house.js';
 import { resolveSettings } from './model/settings.js';
 import { validateModel, validateBindings, validateEntities } from './model/validate.js';
 import { materialTable, setDesignLibrary } from './model/materials.js';
-import { buildModelGeometry, buildLevelGeometry, occluders } from './geometry/level.js';
-import { houseOnly } from './model/house-part.js';
+import { buildModelGeometry, occluders } from './geometry/level.js';
+import { houseView } from './model/house-part.js';
 import { levelStack, STACK_MODES } from './geometry/stack.js';
 import { addLitLamps, rebuildForLights } from './model/lit.js';
 import { assetKey } from './model/assets.js';
@@ -159,7 +159,7 @@ async function main() {
   const houseMemo = new Map();
   const viewOf = lv => {
     if (!lv || yardView || !model.yard?.boundary || lv.id !== yardLevelId(model)) return { level: lv, geo: lv && geos.get(lv.id) };
-    if (!houseMemo.has(lv.id)) { const l2 = houseOnly(lv, geos.get(lv.id)); houseMemo.set(lv.id, { level: l2, geo: l2 === lv ? geos.get(lv.id) : buildLevelGeometry(l2) }); }
+    if (!houseMemo.has(lv.id)) houseMemo.set(lv.id, houseView(lv, geos.get(lv.id)));
     return houseMemo.get(lv.id);
   };
   const shownLevel = () => viewOf(level).level;

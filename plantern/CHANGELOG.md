@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.75
+
+- The ground floor shows its stairs again: the stair up and the opening down to the basement were missing on the floor with the yard
+
 ## 0.8.74
 
 - 3D: the photo under the plan no longer shows on top of the floors
