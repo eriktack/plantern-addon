@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.76
+
+- 3D: curved models (such as sofas made in Blender) no longer show shadow stripes
+
 ## 0.8.75
 
 - The ground floor shows its stairs again: the stair up and the opening down to the basement were missing on the floor with the yard

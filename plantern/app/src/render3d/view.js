@@ -50,6 +50,9 @@ export function createView3d(container, hooks = {}) {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.autoUpdate = false;                  // drawn when something changed (flushShadows), not on every frame
   sun.shadow.bias = -0.0005;
+  // curved, smooth-shaded models (a Blender sofa) striped themselves with their own shadow (acne): the lookup is moved out along the
+  // surface's normal, about a texel of the map
+  sun.shadow.normalBias = 0.02;
   scene.add(hemi, sun, sun.target);
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 1 }));
@@ -819,6 +822,7 @@ export function createView3d(container, hooks = {}) {
         // whether it casts a shadow is decided by assignShadows(): lamps that are on, brightest first, up to the budget
         light.shadow.mapSize.set(512, 512);
         light.shadow.bias = -0.002;
+        light.shadow.normalBias = 0.03;                              // as the sun's: no stripes on curved models
         light.shadow.camera.near = 0.05;
         g.add(bulb, light);
         const box = fx.derived ? objectMeshes.get(fx.id) : null;
