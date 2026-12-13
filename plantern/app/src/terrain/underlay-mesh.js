@@ -12,8 +12,8 @@ import { groundMesh } from './ground.js';
  */
 export const drapeLift = yard => 10 + 2 * (yard?.areas?.length || 0) + 5;
 export const DRAPE_LIFT = drapeLift(null);
-/** Under the level's floor (mm): hidden under every floor, seen round them. */
-export const FLAT_DROP = 5;
+/** Under the level's floor (mm): hidden under every floor (inside its slab, with no depth pull), seen round them. */
+export const FLAT_DROP = 20;
 
 /** The texture coordinate of a plan point: [s, t], 0 to 1 across the image, t up (the image's top row is t = 1). */
 export function underlayUv(matrix, [w, h], p) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.74
+
+- 3D: the photo under the plan no longer shows on top of the floors
+
 ## 0.8.73
 
 - Devices in 3D and in the card: markers, camera views, Bluetooth and Wi-Fi coverage; the card's devices: and wifi_band options; smoke alarms always shown

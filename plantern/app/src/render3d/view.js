@@ -340,7 +340,10 @@ export function createView3d(container, hooks = {}) {
       const geom = new THREE.BufferGeometry();
       geom.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geom.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       geom.setIndex(idx); geom.computeVertexNormals();
-      const mat = new THREE.MeshStandardMaterial({ map: photoTexture(u.href), transparent: true, opacity: u.opacity ?? 0.6, depthWrite: false, roughness: 1, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 - (yardHere?.areas?.length || 0), polygonOffsetUnits: -2 - (yardHere?.areas?.length || 0) });   // over the yard's area layers (-1 - k)
+      const mat = new THREE.MeshStandardMaterial({ map: photoTexture(u.href), transparent: true, opacity: u.opacity ?? 0.6, depthWrite: false, roughness: 1, metalness: 0, side: THREE.DoubleSide,
+        // draped on the yard: pulled over the yard's area layers (-1 - k). Flat under a floor: no pull at all, or it came out over the
+        // floors, which then showed the photo (the offset outweighs a few mm seen from a distance)
+        ...(yardHere ? { polygonOffset: true, polygonOffsetFactor: -2 - (yardHere.areas?.length || 0), polygonOffsetUnits: -2 - (yardHere.areas?.length || 0) } : {}) });
       const m = new THREE.Mesh(geom, mat);
       m.name = `${u.id}:underlay`; m.userData = { id: u.id, kind: 'underlay' };
       m.visible = u.on !== false; m.receiveShadow = !yardHere; m.renderOrder = -1;
