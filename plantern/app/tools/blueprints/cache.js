@@ -65,6 +65,29 @@ export async function readCacheLimit(dataDir) {
 }
 
 /**
+ * The Node options the build thread gets: the server's own, without --input-type. A thread inherits them, and Node refuses
+ * to load a thread's file with --input-type set (ERR_INPUT_TYPE_NOT_ALLOWED), so a server started with it (`node --input-type=module …`,
+ * or in NODE_OPTIONS, see workerOptions()) built no object at all: every blueprint object was a red box.
+ */
+export function workerExecArgv(argv = process.execArgv) {
+  const out = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--input-type') { i++; continue; }
+    if (!argv[i].startsWith('--input-type=')) out.push(argv[i]);
+  }
+  return out;
+}
+
+/** The thread's options: workerExecArgv(), and NODE_OPTIONS (which a thread reads too) with --input-type taken out. */
+export function workerOptions(env = process.env, argv = process.execArgv) {
+  const opts = { execArgv: workerExecArgv(argv) };
+  if (/--input-type/.test(env.NODE_OPTIONS || '')) {
+    opts.env = { ...env, NODE_OPTIONS: workerExecArgv(env.NODE_OPTIONS.trim().split(/\s+/)).join(' ') };
+  }
+  return opts;
+}
+
+/**
  * The thread that builds (build-worker.js, decision 287): one at a time, in the order asked. Started on the first build,
  * it keeps the process alive only while it has work, and a crashed one is replaced on the next build.
  * A build that takes longer than timeoutMs ends the thread (RF10): that build fails with the reason, and the builds waiting
@@ -101,7 +124,7 @@ export function createBuilder({ workerUrl = new URL('./build-worker.js', import.
     watchHead();
   }
   function start() {
-    const w = new Worker(workerUrl);
+    const w = new Worker(workerUrl, workerOptions());
     worker = w;
     w.unref();
     w.on('message', m => {

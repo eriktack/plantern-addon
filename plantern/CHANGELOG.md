@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.78
+
+- Blueprint objects build again on a computer whose Node is started with --input-type (e.g. in NODE_OPTIONS): they were all red boxes
+
 ## 0.8.77
 
 - Rugs are no longer drawn in the 2D plans of the viewer and the card
