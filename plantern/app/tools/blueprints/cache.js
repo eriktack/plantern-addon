@@ -78,13 +78,44 @@ export function workerExecArgv(argv = process.execArgv) {
   return out;
 }
 
-/** The thread's options: workerExecArgv(), and NODE_OPTIONS (which a thread reads too) with --input-type taken out. */
+/**
+ * The thread's options. execArgv is given only when --input-type had to be taken out: without it a thread inherits the
+ * server's options, which Node accepts, while a list that is given is checked flag by flag, and Node 24 under `node --test`
+ * puts defaults into execArgv that a thread refuses (ERR_WORKER_INVALID_EXEC_ARGV; see startWorker()). NODE_OPTIONS
+ * (which a thread reads too) loses --input-type as well.
+ */
 export function workerOptions(env = process.env, argv = process.execArgv) {
-  const opts = { execArgv: workerExecArgv(argv) };
+  const opts = {};
+  const kept = workerExecArgv(argv);
+  if (kept.length !== argv.length) opts.execArgv = kept;
   if (/--input-type/.test(env.NODE_OPTIONS || '')) {
     opts.env = { ...env, NODE_OPTIONS: workerExecArgv(env.NODE_OPTIONS.trim().split(/\s+/)).join(' ') };
   }
   return opts;
+}
+
+/** The flags a Worker refused, from its ERR_WORKER_INVALID_EXEC_ARGV message ("…invalid execArgv flags: --a=1, --b"). */
+export function refusedFlags(message) {
+  const list = /invalid execArgv flags?:\s*(.*)$/s.exec(String(message || ''))?.[1];
+  // a flag's value may hold commas (a cipher list), so the list is split only before the next "--"
+  return list ? list.split(/,\s*(?=--)/).map(f => f.trim()).filter(Boolean) : [];
+}
+
+/**
+ * new Worker(url, options), and when Node refuses flags of the given execArgv, once more without them (and, should it
+ * refuse again, with no execArgv of its own at all), so a default Node adds to execArgv never stops every build.
+ */
+export function startWorker(url, options = workerOptions(), WorkerImpl = Worker) {
+  try { return new WorkerImpl(url, options); }
+  catch (e) {
+    if (e?.code !== 'ERR_WORKER_INVALID_EXEC_ARGV' || !options.execArgv) throw e;
+    const refused = new Set(refusedFlags(e.message));
+    try { return new WorkerImpl(url, { ...options, execArgv: options.execArgv.filter(a => !refused.has(a)) }); }
+    catch (e2) {
+      if (e2?.code !== 'ERR_WORKER_INVALID_EXEC_ARGV') throw e2;
+      return new WorkerImpl(url, { ...options, execArgv: [] });
+    }
+  }
 }
 
 /**
@@ -124,7 +155,7 @@ export function createBuilder({ workerUrl = new URL('./build-worker.js', import.
     watchHead();
   }
   function start() {
-    const w = new Worker(workerUrl, workerOptions());
+    const w = startWorker(workerUrl);
     worker = w;
     w.unref();
     w.on('message', m => {

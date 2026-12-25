@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.79
+
+- The object builder starts on Node 24 when run under node --test (Node's own defaults in execArgv are no longer passed to the build thread)
+
 ## 0.8.78
 
 - Blueprint objects build again on a computer whose Node is started with --input-type (e.g. in NODE_OPTIONS): they were all red boxes
